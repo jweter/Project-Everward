@@ -40,7 +40,8 @@ const MODULES := {"foundry":["Foundry", "Every load of plain rock now has a litt
 ## The heavy ship, part by part (docs/SHIPYARD_MK1.md).
 const SwarmDesk := preload("res://earned_eye/swarm_desk.gd")
 const STARLIGHT := [["More than a whole world", "You catch as much as all the people on Earth use."], ["A billionth of your star", "Your mirrors make a ring round the sun."],
-	["A millionth of your star", "From far away, somebody could see the glitter."], ["A thousandth of your star", "Nobody ever built anything as large as this."]]
+	["A millionth of your star", "From far away, somebody could see the glitter."], ["A thousandth of your star", "Nobody ever built anything as large as this."],
+	["A hundredth of your star", "Seen from another sun, yours is a little dimmer now."]]
 const YARD := {
 	"spine":["The ship's spine", "There is a keel in the sky, and it is yours."],
 	"hold":["Cargo containers", "The ship already earns its keep: the dock stores more."],
@@ -51,7 +52,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "child", "body", "new-ground", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "child", "body", "new-ground", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -198,7 +199,18 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	var yards: int = far.get("stones", []).filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size()
 	add(out, "star-yard", yards, many("Star yard", yards), "It makes another like itself. Then there are two.")
 	var reached := int(far.get("reached", 0))
-	add(out, "starlight", reached, STARLIGHT[clampi(reached - 1, 0, 3)][0], STARLIGHT[clampi(reached - 1, 0, 3)][1], "", "Light caught", SwarmDesk.part(float(far.get("share", 0.0))))
+	add(out, "starlight", reached, STARLIGHT[clampi(reached - 1, 0, 4)][0], STARLIGHT[clampi(reached - 1, 0, 4)][1], "", "Light caught", SwarmDesk.part(float(far.get("share", 0.0))))
+	# Ships built near the sun (docs/GREAT_SHIPS_MK1.md).
+	var ships: Array = light.get("great", {}).get("ships", [])
+	var stand: int = ships.reduce(func(n, s): return n + int(s["done"]), 0)
+	var whole := ships.filter(func(s): return s["home"])
+	add(out, "great-heart", ships.filter(func(s): return float(s["way_s"]) <= 0.0).size(), "The heart of a great ship", "It wakes beside its stone, and holds out twelve arms.")
+	add(out, "great-section", stand, "Section %d of 12" % (0 if stand == 0 else (stand - 1) % 12 + 1), "Four million tons, and it holds.")
+	var seen := ships.filter(func(s): return s["visited"])
+	add(out, "great-visit", seen.size(), "Beside %s" % ("a great ship" if seen.is_empty() else String(seen[-1]["name"])), "You flew there in a ship you drew. Its halls have gas for you.")
+	var held := ships.filter(func(s): return s.get("landed", false))
+	add(out, "great-hall", held.size(), "In the halls of %s" % ("a great ship" if held.is_empty() else String(held[-1]["name"])), "Its arms hold your ship, and its hoses fill the tanks.")
+	add(out, "great-ship", whole.size(), "A great ship" if whole.is_empty() else String(whole[-1]["name"]), "1.2 km across, and it came when you called. Look up.")
 	for p in center.get("programs", []):
 		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])
 	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}

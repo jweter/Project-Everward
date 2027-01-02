@@ -28,6 +28,7 @@
 #include "everward/simulation/save_data.hpp"
 #include "everward/simulation/first_successor.hpp"
 #include "everward/simulation/own_flight.hpp"
+#include "everward/simulation/great_visit.hpp"
 
 #include <bit>
 #include <algorithm>
@@ -5295,7 +5296,7 @@ public:
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
         // A level can cost more than the stores hold: then waiting never helps, so it says what does.
-        if ((what=="center" || what=="seed" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
+        if ((what=="center" || what=="seed" || what=="heart" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : what=="heart" ? heart_iron_at_kg(works_.station.great.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
             return why+", and the stores hold "+std::to_string(static_cast<int>(dock_.iron_room_kg()))+" kg. Make more room, or bring the probe beside the rock to add its own";
         return why;
     }
@@ -5393,9 +5394,19 @@ public:
     bool send_seed(std::string_view stone) {return seed_send(works_.station.swarm,sun_stone(stone));}
     bool order_yards(std::string_view stone,bool copying) {
         for (auto& y:works_.station.swarm.yards)
-            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; return true;}
+            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; y.finning=false; return true;}
         return false;
     }
+    // Star Heat Mk I (docs/STAR_HEAT_MK1.md)
+    bool order_fins(std::string_view stone) {
+        for (auto& y:works_.station.swarm.yards) if (y.at().id==stone && y.can_fin()) {y.finning=true; return true;}
+        return false;
+    }
+    // Great Ships Mk I (docs/GREAT_SHIPS_MK1.md): the form, the sections, and the way home.
+    bool send_heart(std::string_view form) {return heart_send(works_.station.great,great_form(form));}
+    bool ask_section(int at,std::string_view kind) {return great_ask(works_.station.great,at,great_kind(kind));}
+    bool drop_section(int at) {return great_drop(works_.station.great,at);}
+    bool great_sets_out(const std::string& name) {return successor_name_ok(name) && great_set_out(works_.station.great,name);}
     bool order_survey(bool on) {
         if (works_.probes.empty()) return false;
         works_.surveying=on;
@@ -5613,6 +5624,20 @@ public:
         own_wheel_->gate=on ? 0 : -1; own_wheel_->passed=0; own_wheel_->trial_s=0.0;
         return true;
     }
+    // In a hall of a great ship its arms take hold, and its hoses fill the tanks. The player stays at the
+    // controls: a push or a turn, and the arms open.
+    bool hold_own_ship() {
+        if (!own_wheel_ || own_wheel_->held) return false;
+        auto& s=works_.yard.ships[own_wheel_->which];
+        const auto hall=great_aboard(works_.station.great,s.at.position_m);
+        if (hall.ship<0 || !slow_for_arms(s.at)) return false;
+        s.at.velocity_mps=s.at.rate_rps={};
+        own_wheel_->held=true; own_wheel_->command={};
+        fill_own_ship();
+        auto& big=works_.station.great.ships[static_cast<std::size_t>(hall.ship)];
+        big.visited=big.landed=true;
+        return true;
+    }
     bool let_go_own_ship() {const bool had=own_wheel_.has_value(); own_wheel_.reset(); return had;}
     bool tow_own_ship(int which) {
         auto& all=works_.yard.ships;
@@ -5623,7 +5648,7 @@ public:
         return true;
     }
     [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_,dock_));}
-    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m);}
+    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m) || great_beside(works_.station.great,works_.yard.ships[which].at.position_m,true)>=0;}
     [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
         if (!works_.yard.bot || !successor_name_ok(name)) return false;
@@ -7418,6 +7443,7 @@ public:
             }
             OwnWheel* const w=own_wheel_ && own_wheel_->which==i ? &*own_wheel_ : nullptr;
             if (!w && s.still()) continue;
+            if (w && w->held) {if (!w->asked()) continue; w->held=false;}
             own_step_v1(s,w,flight_scheme(),[&](FlightState& at) {
                 double hit=frame_contact_v1(at,[&](const FlightState& x) {return own_rock_touch(x,s.shape);});
                 hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return own_touch(x,s.shape,dock_beam_m,[&](auto&& f) {dock_points(dock_standing(dock_),f);});}));
@@ -7427,6 +7453,10 @@ public:
                 const auto off=[&](const FlightState& body) {
                     return frame_contact_v1(at,[&](const FlightState& x) {auto t=probe_own_touch(body,x,s.shape); for (auto& o : t.out) o=-o; return t;});
                 };
+                for (std::size_t g=0;g<works_.station.great.ships.size();++g) if (const auto& big=works_.station.great.ships[g]; big.home()) {
+                    const auto berth=great_berth(g);
+                    hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big,x,s.shape);}));
+                }
                 if (voyage_.home() && ship_home()) hit=std::max(hit,off(*ship_));
                 if (legacy_) hit=std::max(hit,off(legacy_->at));
                 for (std::size_t k=0;k<all.size();++k) {
@@ -7436,7 +7466,8 @@ public:
                 }
                 return hit;
             });
-            if (own_apart_m(s.at.position_m,rock_centre_m)>own_lost_m) {
+            if (const int g=great_beside(works_.station.great,s.at.position_m,false); w && g>=0) works_.station.great.ships[static_cast<std::size_t>(g)].visited=true;
+            if (own_lost(works_.station.great,s.at.position_m,rock_centre_m)) {
                 if (w) own_wheel_.reset();
                 s.at.velocity_mps=s.at.rate_rps={}; s.tow_s=0.0;
             }
@@ -8737,6 +8768,17 @@ public:
     [[nodiscard]] std::optional<SpecimenProvenance> specimen_provenance(const std::string& lot) const {
         const auto it = specimen_receipts_.find(lot);
         return it == specimen_receipts_.end() ? std::nullopt : std::optional<SpecimenProvenance>(it->second);
+    }
+
+    // The colour of the mark a sample leaves on a white tile (docs/HUNCHES_MK1.md).
+    // Metal ores mark it black, plain stone white. Brown can be either, and now and
+    // then a dark stone without metal marks it black too. Fixed for each rock.
+    [[nodiscard]] std::string streak(const std::string& lot) const {
+        const auto r=specimen_provenance(lot);
+        if (!r) return {};
+        const auto roll=link_hash("streak-v5:"+std::string(material_source_key(r->source_body_id)))/7%100;
+        if (campaign_resistance_v1(r->source_body_id)<1000.0) return roll<75 ? "black" : "brown";
+        return roll<60 ? "white" : roll<90 ? "brown" : "black";
     }
 
     [[nodiscard]] std::vector<ScientificKnowledge> research_knowledge() const {

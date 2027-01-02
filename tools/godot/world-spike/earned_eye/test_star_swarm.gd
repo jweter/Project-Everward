@@ -55,7 +55,7 @@ func run() -> void:
 	var door: Button = eye.center_desk.light["star"]
 	check(door.visible and eye.center_desk.light["far"].text.contains("A seed"), "the sun station's card leads to the star")
 	door.pressed.emit()
-	check(desk.visible and not eye.center_desk.visible and desk.view.stones.size() == 8, "the star is there, and eight stones")
+	check(desk.visible and not eye.center_desk.visible and desk.view.stones.size() == 10, "the star is there, and ten stones")
 	check(desk.line.text.contains("383 million billion GW") and not desk.gain.visible, "it says what the star gives: " + desk.line.text)
 	check(until(func(): return String(far()["blocker"]) == ""), "there is enough for a seed")
 	desk.refresh()

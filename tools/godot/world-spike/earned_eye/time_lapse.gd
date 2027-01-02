@@ -125,7 +125,9 @@ func start_for(what: String) -> bool:
 		return false
 	asked = what
 	star = _star()
+	heat = _heat()
 	list = _list()
+	great = _great()
 	return true
 
 ## What the player waits for at the star (docs/STAR_SWARM_MK1.md): a seed made, one arrived, a stone used up.
@@ -135,6 +137,20 @@ func _star() -> Array:
 	if far.is_empty():
 		return []
 	return [far["seed"], far["stones"].filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size(), far["stones"].filter(func(s): return s.get("done", false)).size()]
+
+## Stones where the yards are too hot and nothing is done about it (docs/STAR_HEAT_MK1.md).
+var heat := 0
+func _heat() -> int:
+	var far: Dictionary = host.swarm_desk.swarm() if host.get("swarm_desk") != null else {}
+	return far.get("stones", []).filter(func(s): return s.get("hot", false) and s["copying"] and not s["finning"]).size()
+
+## And at a great ship (docs/GREAT_SHIPS_MK1.md): a heart made, one there, all that was asked for built, one come home.
+var great: Array = []
+func _great() -> Array:
+	var yard: Dictionary = host.great_desk.great() if host.get("great_desk") != null else {}
+	if yard.is_empty():
+		return []
+	return [yard["heart"], yard["ships"].filter(func(s): return float(s["way_s"]) <= 0.0).size(), yard["ships"].filter(func(s): return s["orders"].is_empty()).size(), yard["ships"].filter(func(s): return s["home"]).size()]
 
 ## And for the build list (docs/BUILD_LIST_MK1.md): what is left, and whether it needs the player.
 var list: Dictionary = {}
@@ -150,6 +166,8 @@ func _still_short(what: String) -> bool:
 		return not String(works["center_blocker"]).is_empty()
 	if what == "seed":
 		return not String(works["station"]["sun"]["swarm"]["blocker"]).is_empty()
+	if what == "heart":
+		return not String(works["station"]["sun"]["great"]["blocker"]).is_empty()
 	if what in works["station"]["blockers"]:
 		return not String(works["station"]["blockers"][what]).is_empty()
 	return works["center"]["programs"].any(func(p): return p["id"] == what and not String(p["blocker"]).is_empty())
@@ -298,11 +316,11 @@ func _sight_in_s() -> float:
 	return float(way["left_s"]) - float(way["seen_s"])
 
 func top_rate() -> float:
-	if voyaging or relief or asked in ["sun", "list"]:
+	if voyaging or relief or asked in ["sun", "list", "great"]:
 		return HAUL_RATE
 	if yarding != "" and towing == "" and not digging and making == "" and wanting == "":
 		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))
-	if listing or short or making in ["center", "foundry", "laboratory", "hangar", "observatory", "receiver", "seed"] or towing != "" and making == "":
+	if listing or short or making in ["center", "foundry", "laboratory", "hangar", "observatory", "receiver", "seed", "heart"] or towing != "" and making == "":
 		return HAUL_RATE
 	if listening and asked == "" and not (digging or building or growing or making != "" or wanting != ""):
 		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))
@@ -342,8 +360,26 @@ func step(delta: float) -> bool:
 		return true
 	if asked == "sun":
 		var now := _star()
-		if now != star:
+		if _heat() > heat:
+			stop("The yards are too hot and slow down. Grow fins, or begin with the mirrors.")
+		elif now != star:
 			stop("The seed is ready at the dock." if now[0] and not star[0] else "The seed is there, and unfolds its first yard." if int(now[1]) > int(star[1]) else "All of that stone is used up.")
+		elif energy <= RESERVE_J:
+			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
+		heat = _heat()
+		return true
+	if asked == "great":
+		var now := _great()
+		if now != great:
+			if now[0] and not great[0]:
+				stop("The heart is ready at the dock.")
+			elif int(now[1]) > int(great[1]):
+				stop("The heart is there, and wakes.")
+			elif int(now[3]) > int(great[3]):
+				stop("It is here. Look up from your dock.")
+			elif int(now[2]) > int(great[2]):
+				stop("Every section you asked for stands.")
+			great = now             # the player can give orders while time passes
 		elif energy <= RESERVE_J:
 			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
 		return true

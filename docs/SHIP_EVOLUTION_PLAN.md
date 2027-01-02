@@ -161,7 +161,8 @@ and eight times the mass, so:
 - a titan cannot be one large part. It is a frame built section by section, by many builder bots, and
   mostly hollow. At the size of a moon its own gravity pulls on its frame.
 
-Swarms come first and titans later. The first swarms exist: [Swarm Mk I](SWARM_MK1.md). In the save, size is an added number for a part or a blueprint,
+Swarms come first and titans later. The first swarms exist: [Swarm Mk I](SWARM_MK1.md).
+So does the first ship built section by section, 1.2 km across: [Great Ships Mk I](GREAT_SHIPS_MK1.md). In the save, size is an added number for a part or a blueprint,
 and a save without one means the size of today. Drawing something the size of a moon needs care: far
 from the middle of a scene, positions lose precision.
 

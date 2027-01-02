@@ -357,7 +357,7 @@ func land() -> void:
 func place() -> float:
 	banner.reset_size()
 	var room := get_viewport().get_visible_rect().size
-	if host.swarm_desk != null and (host.swarm_desk.visible or host.plan_desk.visible):      # its buttons are all at the right
+	if host.swarm_desk != null and (host.swarm_desk.visible or host.great_desk.visible or host.plan_desk.visible):      # its buttons are all at the right
 		room.x = maxf(room.x - 460.0, 320.0)
 	var fit := minf(1.0, minf((room.x - 40.0)/banner.size.x, room.y*0.46/banner.size.y))
 	banner.pivot_offset = banner.size*0.5
@@ -393,7 +393,7 @@ func _input(event: InputEvent) -> void:
 func buttons_shown() -> bool:
 	if host.terminal.menu.visible:
 		return true
-	return [host.successor_design, host.voyage_desk, host.yard_desk, host.design_desk, host.ship_history, host.family_desk, host.waking_desk, host.center_desk, host.swarm_desk, host.plan_desk, host.new_world_desk, host.star_desk].any(func(desk): return desk != null and desk.visible and desk.shade.visible)
+	return [host.successor_design, host.voyage_desk, host.yard_desk, host.design_desk, host.ship_history, host.family_desk, host.waking_desk, host.center_desk, host.swarm_desk, host.great_desk, host.plan_desk, host.new_world_desk, host.star_desk].any(func(desk): return desk != null and desk.visible and desk.shade.visible)
 
 func burst() -> void:
 	var room := get_viewport().get_visible_rect().size

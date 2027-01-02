@@ -36,7 +36,7 @@ Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 co
 | 1 | No lost progress (#827, merged) | Losing an evening is worse than any dull minute | Jeremy flies once without a repeat |
 | 2 | The lost graphics device (#776) | It ends the game. Speed was improved in #778, #779 and #811, the crash was never reproduced | An evening on the Iris Xe laptop on Godot 4.8 without it |
 | 3 | [Hand on the drill](HAND_ON_THE_DRILL_MK1.md) (built) | A third of the steps to orbit are drilling and cutting | Jeremy uses E without being told to, and wants to |
-| 4 | Hunches: say what a test will show before it runs | Research is guessing and finding out, and the player does neither now | A right hunch gives something real, a wrong one costs nothing |
+| 4 | [Hunches](HUNCHES_MK1.md) (built): say what a test will show before it runs | Research is guessing and finding out, and the player does neither now | A right hunch gives something real, a wrong one costs nothing |
 | 5 | Two ways on at two points of the road | Choice | Both ways reach orbit, and differ in what they cost and give |
 | 6 | The same hand for cutting off dead hull and pouring metal | 38 more watching steps | As 3 |
 | 7 | Finds in the rock: a pocket of crystals now and then | Surprise | Never needed, never a reason to drill on for hours |
