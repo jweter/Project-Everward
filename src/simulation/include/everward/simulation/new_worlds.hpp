@@ -65,6 +65,8 @@ struct NewSiteState {
     NewSea sea{};                        // docs/SEAS_MK1.md
     [[nodiscard]] int known() const { int n = 0; for (const double r : readings) n += int(r >= new_read_s); for (const double s : sights) n += int(s >= new_look_s); return n; }
 };
+// How many go round the sun that a seed belongs to.
+inline int new_worlds_most(std::int64_t seed) { return std::min(static_cast<int>(new_world_count), new_sun_of(seed).worlds); }
 struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; SwarmChart chart{}; };   // chart: drawn by swarms
 struct NewWorlds {
     std::int64_t seed{};                 // 0: nobody has looked yet
@@ -89,14 +91,15 @@ struct NewWorlds {
     [[nodiscard]] int forests() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).wood >= grow_forest); return n; }
     [[nodiscard]] int green_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).green >= 9); return n; }
     [[nodiscard]] int living_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).swimmers >= sea_alive); return n; }
-    [[nodiscard]] int people() const { return there() && site >= 0 ? colony_people(seed, at, site) : -1; }      // whose house stands where the player is
+    [[nodiscard]] int people() const { return new_sun_of(seed).ours && there() && site >= 0 ? colony_people(seed, at, site) : -1; }      // whose house stands where the player is
+    [[nodiscard]] int charted() const { int n = 0; for (const auto& w : worlds) n += int(w.chart.share() >= swarm_mapped); return n; }
     [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
 };
 inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
 
 inline bool new_worlds_valid(const NewWorlds& n) {
     const auto within = [](double v, double most) { return std::isfinite(v) && v >= 0.0 && v <= most; };
-    if (n.seed < 0 || n.found < 0 || n.found > static_cast<int>(new_world_count) || (n.seed == 0 && (n.found > 0 || !n.home()))) return false;
+    if (n.seed < 0 || n.found < 0 || n.found > new_worlds_most(n.seed) || (n.seed == 0 && (n.found > 0 || !n.home()))) return false;
     const bool away = n.stage == "out" || n.stage == "back";
     if (!away && !n.home() && !n.there()) return false;
     if (n.home() != (n.at == -1) || n.at < -1 || n.at >= n.found) return false;
@@ -127,6 +130,7 @@ inline bool new_worlds_valid(const NewWorlds& n) {
         }
     }
     for (std::size_t p = 0; p < colony_count; ++p) if (n.colonies[p].any()) {
+        if (!new_sun_of(n.seed).ours) return false;      // those houses stand round our own sun
         if (n.seed == 0) return false;
         const auto& c = colony_place(n.seed, p);
         if (!n.worlds[static_cast<std::size_t>(c.world)].sites[static_cast<std::size_t>(c.site)].down || !colony_valid(n.colonies[p], c)) return false;

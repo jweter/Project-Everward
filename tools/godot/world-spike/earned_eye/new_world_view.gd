@@ -62,6 +62,7 @@ func read_native() -> void:
 	info = host.sim.get_new_worlds() if able() else {}
 	if busy():
 		world = host.sim.get_new_world(int(info["at"]))
+		world["sun"] = info["sun"]
 		if info["down"]:
 			info["growth"] = host.sim.get_growth_here()
 			info["seas"] = host.sim.get_sea_here()
@@ -300,7 +301,7 @@ func _home_key() -> void:
 		return
 	if asked_home <= 0.0:
 		asked_home = 6.0
-		said = "The gas for the way home is on board. Press H again to go." + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
+		said = "The gas for the way back is on board. Press H again to go." + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
 		return
 	asked_home = 0.0
 	if host.sim.cross_to_new_world(int(info["at"])):
@@ -517,6 +518,6 @@ func key_list() -> Array:
 	if int(world["visits"]) > 0:
 		keys.append(["N", "notes"])
 	if info["there"]:
-		keys.append(["H", "fly home"])
+		keys.append(["H", "fly home" if info["our_sun"] else "fly back"])
 	keys.append_array([["P", "photo mode"], ["Tab", "onboard computer"], ["F6", "report a problem"], ["Esc", "menu"]])
 	return keys

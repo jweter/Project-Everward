@@ -122,7 +122,7 @@ func next() -> Array:
 	var info: Dictionary = v.info
 	var world: Dictionary = v.world
 	if v.under_way():
-		return ["Nobody has been there before you. What it is like, only going there will tell." if String(info["stage"]) == "out" and int(world["visits"]) == 0 else "It is the same way as before." if String(info["stage"]) == "out" else "Home, with what you saw.", "look, or press T to let time pass faster"]
+		return ["Nobody has been there before you. What it is like, only going there will tell." if String(info["stage"]) == "out" and int(world["visits"]) == 0 else "It is the same way as before." if String(info["stage"]) == "out" else "Back, with what you saw.", "look, or press T to let time pass faster"]
 	if v.falling():
 		return ["The lander is on its way down, and nothing can help it now.", "look"]
 	if int(info["site"]) < 0:
@@ -139,8 +139,8 @@ func next() -> Array:
 			if world["sites"][k]["down"] and int(world["sites"][k]["known"]) < int(world["sites"][k]["most"]):
 				return ["Your rover stands at place %d and waits. You have %d of %d notes from there." % [k + 1, int(world["sites"][k]["known"]), int(world["sites"][k]["most"])], "press %d to look through its eye" % (k + 1)]
 		if down.size() < 3 and world["sites"].any(func(s): return not s["down"] and String(s["blocker"]) == ""):
-			return ["You have iron enough on board to make another lander, for %.0f kg." % float(info["lander_iron_kg"]), "press the number of a new place, or press H to fly home"]
-		return ["You have seen what there was to see from here.", "press H to fly home"]
+			return ["You have iron enough on board to make another lander, for %.0f kg." % float(info["lander_iron_kg"]), "press the number of a new place, or press H to fly back"]
+		return ["You have seen what there was to see from here.", "press H to fly back"]
 	if String(info["lander"]) == "waiting":
 		return ["It is night down there. The lander goes when there is light to land by.", "press T to let time pass faster"]
 	if v.diving():
@@ -173,4 +173,4 @@ func next() -> Array:
 	var waits: Array = v.grow.waits()
 	if not waits.is_empty():
 		return waits
-	return ["You have found everything that stands out at this place. The rover stays, and you can come back to it.", "stay as long as you like, press V for the ship, or press H to fly home"]
+	return ["You have found everything that stands out at this place. The rover stays, and you can come back to it.", "stay as long as you like, press V for the ship, or press H to fly back"]

@@ -54,6 +54,8 @@ func dress(here: Dictionary) -> void:
 	var c: Vector3 = (looks["land_a"] as Vector3).lerp(looks["low"], 0.5*thick)
 	spark.material_override.set_shader_parameter("tint", c/maxf(0.01, maxf(c.x, maxf(c.y, c.z))))
 	space.set_shader_parameter("sun_r", Looks.sun_r(here))
+	space.set_shader_parameter("sun_ink", Looks.sun_ink(here))
+	paint.set_shader_parameter("sun_ink", Looks.sun_ink(here))
 	space.set_shader_parameter("great_r", Looks.great_r(here)*0.8)
 	space.set_shader_parameter("ringed", int(here["parent"]) == 2)
 	space.set_shader_parameter("great_a", looks["great_a"])

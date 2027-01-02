@@ -69,4 +69,4 @@ For an observatory, two calls on `host.new_world_desk`:
 - **Seas:** built, [Seas Mk I](SEAS_MK1.md). Cold worlds need warming first.
 - Workers that tend what grows; the harm a strange species
   does to a world with life of its own.
-- Other stars, then other galaxies, with no last one.
+- **Other stars:** built, [Other Stars Mk I](OTHER_STARS_MK1.md). Other galaxies come after it.

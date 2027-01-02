@@ -14,6 +14,7 @@ const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself w
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
 const ColonyWords := preload("res://earned_eye/lost_colony_words.gd")
 const NEW_WORLD := {"id":"new-worlds","title":"Worlds nobody has seen","why":"Find them in the sky, go there, and learn what they are."}
+const STARS := {"id":"other-stars","title":"Another sun","why":"Find a world in the light of a star, make a sail, and go."}
 const WORLD := {"id":"living-world","title":"A world with life","why":"Watch it for a year, and take nothing."}
 ## Enough for the flight, and for the eye all the way up.
 const LAUNCH_RESERVE := 0.5
@@ -73,7 +74,7 @@ func next() -> Dictionary:
 	if t.host.at_living_world():
 		var away: Node=t.host.away_view()
 		var there: Array=away.guide.next()
-		return t.look_step(there[0],there[1]).merged({"suggested_project":NEW_WORLD if away==t.host.new_view else WORLD})
+		return t.look_step(there[0],there[1]).merged({"suggested_project":NEW_WORLD if away==t.host.new_view else STARS if away==t.host.star_view else WORLD})
 	if t.recovery==null or not t.recovery.can_melt():
 		return {}
 	var part:=part_now()
@@ -442,9 +443,25 @@ func new_worlds(up: Node) -> Dictionary:
 			return t.look_step("%s from the old wrecks names a place round your sun, and it is %s."%[ColonyWords.WORDS[w["people"]]["told"],String(w["call"]) if String(w["name"])=="" else String(w["name"])],"press J, open the other worlds, and go there").merged({"suggested_project":NEW_WORLD})
 	if not short.is_empty():
 		return t.look_step(short,"press T to let time pass" if up.moored() or up.held_still() else stay_beside(up)).merged({"suggested_project":NEW_WORLD})
+	var star:=other_stars(up,it)
+	if not star.is_empty():
+		return star
 	if int(it["found"])<int(it["most"]):
 		return t.look_step("You have been to every world you have found. There are others.","press J, and search the sky").merged({"suggested_project":NEW_WORLD})
 	return back.merged({"suggested_project":NEW_WORLD}) if not back.is_empty() else {}
+
+## Another sun (docs/OTHER_STARS_MK1.md), once two places near this one were walked on.
+func other_stars(up: Node,worlds: Dictionary) -> Dictionary:
+	var it: Dictionary=t.host.sim.get_stars() if t.host.sim.has_method("get_stars") else {}
+	if not it.get("open",false) or int(it["been"])>0 or int(worlds["landed"])<2:
+		return {}
+	var known: Array=it["stars"].filter(func(s): return int(s["index"])>=0)
+	if known.is_empty():
+		return t.look_step("Every star is a sun, and worlds may go round it. One that passes in front of its sun takes a little of the light.","press J, open the other stars, and watch the light of one").merged({"suggested_project":STARS})
+	if int(it["sail"])<int(it["sail_parts"]):
+		var why:=String(it["sail_blocker"])
+		return t.look_step("You know of a world round another sun. No gas could take you there, but light can push a sail. It has %d of %d petals."%[int(it["sail"]),int(it["sail_parts"])],"press J, open the other stars, and make a petal" if why.is_empty() else ("press T to let time pass" if up.moored() or up.held_still() else stay_beside(up))).merged({"suggested_project":STARS})
+	return t.look_step("The sail is ready, and a sun waits that nobody has ever been to.","press J, open the other stars, and go there").merged({"suggested_project":STARS})
 
 ## Beside the dock there is nothing to fly to: the ship only has to stop. Flying advice would push it into the rock.
 func stay_beside(up: Node) -> String:

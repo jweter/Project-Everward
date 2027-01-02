@@ -19,6 +19,8 @@ const ShipHistory = preload("res://earned_eye/ship_history.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const NewWorldView = preload("res://earned_eye/new_world_view.gd")
+const StarView = preload("res://earned_eye/star_view.gd")
+const StarDesk = preload("res://earned_eye/star_desk.gd")
 const NewWorldDesk = preload("res://earned_eye/new_world_desk.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const CenterDesk = preload("res://earned_eye/center_desk.gd")
@@ -69,6 +71,8 @@ var ship_history: CanvasLayer
 var living_view: Node
 var new_view: Node                # of the worlds made by rules (docs/NEW_WORLDS_MK1.md)
 var new_world_desk: CanvasLayer
+var star_view: Node               # between the stars and beside other suns (docs/OTHER_STARS_MK1.md)
+var star_desk: CanvasLayer
 var family_desk: CanvasLayer
 var wreck_notes: CanvasLayer
 var letters_heard:=-1           # -1: not looked at yet
@@ -858,6 +862,12 @@ func _mount_terminal() -> void:
 		new_world_desk = NewWorldDesk.new()
 		add_child(new_world_desk)
 		new_world_desk.mount(self)
+		star_view = StarView.new()
+		add_child(star_view)
+		star_view.mount(self)
+		star_desk = StarDesk.new()
+		add_child(star_desk)
+		star_desk.mount(self)
 		family_desk = FamilyDesk.new()
 		add_child(family_desk)
 		family_desk.mount(self)
@@ -1323,8 +1333,15 @@ func at_living_world() -> bool:
 	return away_view()!=null
 
 ## Whose picture that is. None while the ship is at home.
+## The first that is busy has the picture. Those after it rest.
+func _sync_away() -> bool:
+	if living_view.sync() or new_view.sync():
+		star_view.rest()
+		return true
+	return star_view.sync()
+
 func away_view() -> Node:
-	return new_view if new_view!=null and new_view.busy() else living_view if living_view!=null and living_view.busy() else null
+	return new_view if new_view!=null and new_view.busy() else living_view if living_view!=null and living_view.busy() else star_view if star_view!=null and star_view.busy() else null
 
 func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
@@ -1869,6 +1886,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if living_view!=null:
 		living_view.reset()
 		new_view.reset()
+		star_view.reset()
+		star_desk.hide()
 	terminal.research_lot=""
 	terminal.research_id=""
 	terminal.research_message=""
@@ -1967,7 +1986,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		free_flight.mouse(event,markers.feed_rect())
 
 func _input(event: InputEvent) -> void:
-	for away in [living_view,new_view]:
+	for away in [living_view,new_view,star_view]:
 		if away!=null and away.dragging and event is InputEventMouseButton and not event.pressed:
 			away.mouse(event,false)
 	if free_flight!=null and free_flight.aim!=null and event is InputEventMouse:
@@ -2339,7 +2358,7 @@ func _refresh() -> void:
 		action_feedback=worker_view.prompt()
 	if time_lapse.active:
 		action_feedback = time_lapse.text()
-	var at_world: bool=living_view!=null and (living_view.sync() or new_view.sync())
+	var at_world: bool=living_view!=null and _sync_away()
 	var away: Node=away_view() if at_world else null
 	if away!=null:
 		phase=away.phase()
@@ -2362,6 +2381,7 @@ func _refresh() -> void:
 			free_flight.marks.visible=not at_world and not at_worker and not center_desk.visible and eye_online and not terminal.menu.visible and not departure_view.asking()
 			free_flight.marks.queue_redraw()
 	if hud!=null:
+		hud.reserve.modulate.a=0.0 if star_view!=null and star_view.under_way() else 1.0   # no sun to live from out there
 		if not flying_free.is_empty():
 			status_panel.visible=not terminal.menu.visible and not center_desk.visible and not free_flight.child_view() and not yard_desk.visible and not (away!=null and away.bare)   # nothing of yours in its picture
 		# What can be done here and now, first; the computer and camera last. Out on the
