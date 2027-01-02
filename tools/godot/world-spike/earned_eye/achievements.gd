@@ -52,7 +52,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "great-voyage", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "star-people", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "star-beam", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "great-voyage", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "star-people", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -200,6 +200,9 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "star-yard", yards, many("Star yard", yards), "It makes another like itself. Then there are two.")
 	var reached := int(far.get("reached", 0))
 	add(out, "starlight", reached, STARLIGHT[clampi(reached - 1, 0, 4)][0], STARLIGHT[clampi(reached - 1, 0, 4)][1], "", "Light caught", SwarmDesk.part(float(far.get("share", 0.0))))
+	var lens: Dictionary = far.get("lens", {})
+	var rings := int(lens.get("rings", 0))
+	add(out, "star-beam", rings, "A beam for your sail" if rings < 2 else "A lens %s wide" % SwarmDesk.wide(float(lens["wide_m"])), "Light from home goes with you now, far out between the stars.", "", "Sail speed", "%.0f%% of light" % (100.0*float(lens.get("share", 0.01))))
 	# Ships built near the sun (docs/GREAT_SHIPS_MK1.md).
 	var ships: Array = light.get("great", {}).get("ships", [])
 	var stand: int = ships.reduce(func(n, s): return n + int(s["done"]), 0)

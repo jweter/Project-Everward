@@ -5430,6 +5430,9 @@ public:
             if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; y.finning=false; return true;}
         return false;
     }
+    // Star Beam Mk I (docs/STAR_BEAM_MK1.md)
+    [[nodiscard]] std::string beam_blocker() const {return !stars_.home() ? "Your mirrors are at your own sun" : everward::simulation::lens_blocker(works_.station.swarm);}
+    bool grow_lens() {return beam_blocker().empty() && everward::simulation::lens_begin(works_.station.swarm);}
     // Star Heat Mk I (docs/STAR_HEAT_MK1.md)
     bool order_fins(std::string_view stone) {
         for (auto& y:works_.station.swarm.yards) if (y.at().id==stone && y.can_fin()) {y.finning=true; return true;}
@@ -6068,7 +6071,8 @@ public:
         if (to==stars_.at) return "You are there";
         if (!near_sun()) return "Come back to the ship and away from this world first";
         if (!stars_.sail_done()) return "The sail has "+std::to_string(stars_.sail)+" of "+std::to_string(sail_parts)+" petals";
-        if (to>=0 && star_gap_ly(star_sky(),stars_,stars_.at,to)>star_reach_ly) return "Too far for this sail. Go by a star between";
+        if (to>=0 && stars_.at>=0 && star_gap_ly(star_sky(),stars_,stars_.at,to)>star_reach_ly) return "Too far for this sail. Go by a star between";
+        if (to>=0 && star_gap_ly(star_sky(),stars_,stars_.at,to)>star_reach(beam_rings())) return "Too far for this sail. Go by a star between";
         if (stars_.home()) {
             if (!voyage_.home()) return "Fly home first";
             if (voyage_.plotted()) return "Forget the road first";
@@ -6078,10 +6082,12 @@ public:
         return {};
     }
     // How fast the sail would be now, as a share of the speed of light. Whatever pushes it harder goes in here.
-    [[nodiscard]] double sail_share() const {return sail_light_share;}
+    // The lens stands at our own sun: it helps on every way that begins or ends there.
+    [[nodiscard]] int beam_rings() const {return works_.station.swarm.lens;}
+    [[nodiscard]] double sail_share(int to) const {return stars_.at<0 || to<0 ? beam_sail_share(beam_rings()) : sail_light_share;}
     bool cross_to_star(int to) {
         if (!star_blocker(to).empty()) return false;
-        star_leave(stars_,worlds_,to,star_gap_ly(star_sky(),stars_,stars_.at,to),sail_share());
+        star_leave(stars_,worlds_,to,star_gap_ly(star_sky(),stars_,stars_.at,to),sail_share(to));
         ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset(); own_wheel_.reset();
         return true;
     }

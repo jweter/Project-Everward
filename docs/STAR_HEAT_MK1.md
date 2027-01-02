@@ -42,4 +42,4 @@ All numbers are a versioned gameplay balance proposal (v1).
 ## Next slices (proposed)
 
 1. Crowding: so many mirrors get in each other's light, and need roads of their own.
-2. Beams that push the star sail. The yards of great ships are their own work (Great Ships).
+2. Beams that push the star sail: built, docs/STAR_BEAM_MK1.md. The yards of great ships are their own work (Great Ships).

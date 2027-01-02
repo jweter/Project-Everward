@@ -257,7 +257,7 @@ func _texts() -> void:
 	petals.made = made
 	petals.queue_redraw()
 	var whole: bool = made >= int(info["sail_parts"])
-	sail_words.text = "The sail is ready. Light alone will push you." if whole else "A sail of iron film, %d of %d petals. Light pushes it, and it needs no gas." % [made, int(info["sail_parts"])]
+	sail_words.text = ("The sail is ready. Light alone will push you." if int(info.get("beam", 0)) == 0 else "The sail is ready. On every way from or to your sun, your beam gives it %d%% of the speed of light." % roundi(pow(2.0, int(info["beam"])))) if whole else "A sail of iron film, %d of %d petals. Light pushes it, and it needs no gas." % [made, int(info["sail_parts"])]
 	sail_button.visible = not whole
 	sail_button.text = "Make a petal, %.0f kg of iron" % float(info["sail_part_kg"])
 	sail_button.disabled = String(info["sail_blocker"]) != ""
@@ -463,7 +463,7 @@ static func ink_of(s: Dictionary) -> Color:
 
 func _draw_map(on: Control, size: Vector2) -> void:
 	var font := on.get_theme_default_font()
-	for r in [4.0, 8.0, 12.0]:
+	for r in range(4, int(info["reach_ly"]) + 1, 4):
 		var ring := PackedVector2Array()
 		for i in range(73):
 			var p := spot(Vector3(cos(TAU*i/72.0), 0, sin(TAU*i/72.0))*r, size)

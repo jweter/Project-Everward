@@ -94,6 +94,9 @@ var glow: ShaderMaterial
 var stones: Array = []           # {id, au, road, rock, glints, sparks, line, turn}
 var home: MeshInstance3D
 var beams: Array = []
+var lens: Node3D                 # at home, and the light it sends out to the stars
+var lens_rings: Array = []
+var ray: MeshInstance3D
 var clock := 0.0
 var yaw := 0.6
 var near := 1.0                  # 1 as it is, less is closer
@@ -153,6 +156,31 @@ func _ready() -> void:
 	blue.albedo_color = Color("8fc7d6")
 	home = _mesh(dot, blue)
 	home.position = Vector3(cos(0.9), 0, sin(0.9))*ROAD
+	_lens()
+
+## Rings of film one in the other, square to the way out, and a thin ray that leaves through them.
+func _lens() -> void:
+	lens = Node3D.new()
+	add_child(lens)
+	var out := (home.position.normalized() + Vector3(0, 0.55, 0)).normalized()
+	lens.position = home.position + out*0.75
+	lens.basis = Basis(Quaternion(Vector3.UP, out))
+	for i in range(4):
+		var ring := TorusMesh.new()
+		ring.outer_radius = 0.20 + 0.17*i
+		ring.inner_radius = ring.outer_radius - 0.035
+		ring.rings = 48
+		ring.ring_segments = 6
+		var ink := StandardMaterial3D.new()
+		ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ink.albedo_color = Color(1.0, 0.86, 0.50)
+		ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		lens_rings.append(_mesh(ring, ink, lens))
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	ray = _mesh(quad, _paint(STREAM))
+	ray.extra_cull_margin = 20.0
+	ray.set_meta("out", out)
 
 static func far_stars() -> Node3D:
 	var many := MultiMesh.new()
@@ -300,6 +328,15 @@ func read(far: Dictionary) -> void:
 		s["beam"].visible = part > 0.0
 		s["beam"].material_override.set_shader_parameter("force", 0.10 + 0.30*grown)
 		s["line"].material_override.albedo_color = Color(0.56, 0.78, 0.84, 0.75) if i == chosen else Color(1.0, 0.78, 0.45, 0.34) if now["sent"] else Color(0.62, 0.55, 0.42, 0.16)
+	var beam: Dictionary = far.get("lens", {})
+	var rings := int(beam.get("rings", 0))
+	var left := float(beam.get("left_s", 0.0))
+	for i in range(4):
+		lens_rings[i].visible = i < rings or i == rings and left > 0.0
+		lens_rings[i].material_override.albedo_color.a = 1.0 if i < rings else 0.15 + 0.6*(1.0 - left/maxf(1.0, float(beam.get("make_s", 1.0))))
+	ray.visible = rings > 0
+	ray.set_meta("wide", 0.16 + 0.16*rings)
+	ray.material_override.set_shader_parameter("force", 0.35 + 0.1*rings)
 	glow.set_shader_parameter("caught", clampf(float(far["share"])*1e3, 0.0, 1.0))
 
 func follow(delta: float) -> void:
@@ -313,6 +350,10 @@ func follow(delta: float) -> void:
 	camera.position = aim + Vector3(cos(yaw)*cos(TILT), sin(TILT), sin(yaw)*cos(TILT))*off
 	camera.look_at(aim)
 	camera.h_offset = off*wide*hidden
+	if ray.visible:
+		var out: Vector3 = ray.get_meta("out")*9.0
+		var across := out.cross(camera.position - lens.position).normalized()
+		ray.transform = Transform3D(Basis(across*float(ray.get_meta("wide")), out, across.cross(out).normalized()), lens.position + out*0.5)
 	for i in range(stones.size()):
 		var at := place(i)
 		var s: Dictionary = stones[i]

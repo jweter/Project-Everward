@@ -19,6 +19,7 @@ int main() {
     }
     std::cout << dips << " dips, the right fold is sharper by at least " << least << std::endl;
     assert(least > 0.12);
+    assert(beam_sail_share(0) == sail_light_share && std::abs(beam_sail_share(4) - 0.16) < 1e-12 && star_choices(universe, w, 4).size() == near.size() + 16 && star_choices(universe, w, 4).back().ly > 21.0 && std::abs(star_sleep_s(4.0, 0.04) - 0.5 * star_sleep_s(4.0)) < 1e-9);
     const auto& s = *std::find_if(near.begin(), near.end(), [](const auto& q) { return q.worlds > 1; });
     w.stars.push_back({s.sector, s.slot, 1, 0, {}, {}, 0.0});
     w.sail = sail_parts; w.sail_own_kg = 500.0; w.sail_dock_kg = sail_iron_kg - 500.0;
@@ -27,7 +28,7 @@ int main() {
     assert(std::abs(ly - s.ly) < 1e-9);
     // There, and the chart knows what its light told.
     star_leave(w, now, 0, ly);
-    { auto q = w; q.trip_share = 1.0; assert(!star_way_valid(q, now)); q.trip_share = 0.05; assert(star_way_valid(q, now)); auto n = now; star_way_step_v1(universe, q, n, 1e6); assert(std::abs(q.years - ly / 0.05) < 1e-6 && q.trip_share == 0.0); }
+    { auto q = w; q.trip_share = 1.0; assert(!star_way_valid(q, now)); q.trip_share = 0.04; assert(!star_way_valid(q, now)); q.left_s = star_sleep_s(ly, 0.04); assert(star_way_valid(q, now)); auto n = now; star_way_step_v1(universe, q, n, 1e6); assert(std::abs(q.years - ly / 0.04) < 1e-6 && q.trip_share == 0.0); }
     assert(w.asleep() && !now.any() && w.ours.seed == 1234 && star_way_valid(w, now));
     double t = 0.0; while (w.asleep()) { star_way_step_v1(universe, w, now, 10.0); t += 10.0; }
     assert(std::abs(t - star_sleep_s(ly)) <= 10.0 && w.at == 0 && now.seed == s.seed && now.found == 1 && w.years > 300.0 && star_way_valid(w, now));

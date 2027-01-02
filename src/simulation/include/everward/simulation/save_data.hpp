@@ -1801,9 +1801,11 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                             e.set("stone", JsonValue(std::string(y.at().id))); e.set("way_s", JsonValue(y.way_s)); e.set("yards_kg", JsonValue(y.yards_kg));
                             e.set("mirrors_kg", JsonValue(y.mirrors_kg)); e.set("copying", JsonValue(y.copying));
                             if (y.fins_kg > 0.0 || y.finning) { e.set("fins_kg", JsonValue(y.fins_kg)); e.set("finning", JsonValue(y.finning)); }
+                            if (y.lens_kg > 0.0) e.set("lens_kg", JsonValue(y.lens_kg));
                             yards.push_back(std::move(e));
                         }
                         far.set("seed", JsonValue(flock.seed)); far.set("yards", std::move(yards));
+                        if (flock.lens_paid() > 0) { far.set("lens", detail::int64_to_json(flock.lens)); far.set("lens_s", JsonValue(flock.lens_s)); }
                         sun.set("swarm", std::move(far));
                     }
                     if (const auto& y = t.great; y.out() > 0) {
@@ -2774,7 +2776,8 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                         t.swarm.seed = far->require("seed").as_bool();
                         for (const auto& e : yards)
                             t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool(),
-                                e.find("fins_kg") ? e.require("fins_kg").as_double() : 0.0, e.find("fins_kg") && e.require("finning").as_bool()});
+                                e.find("fins_kg") ? e.require("fins_kg").as_double() : 0.0, e.find("fins_kg") && e.require("finning").as_bool(), e.find("lens_kg") ? e.require("lens_kg").as_double() : 0.0});
+                        if (far->find("lens")) { t.swarm.lens = small(far->require("lens")); t.swarm.lens_s = far->require("lens_s").as_double(); }
                         if (t.swarm.out() < 1) throw std::runtime_error("invalid star swarm");
                     }
                     if (const JsonValue* great = sun->find("great")) {
@@ -4525,7 +4528,8 @@ inline StarWay star_way_from_json(const JsonValue& c) {
             if (w.station.out()*module_make_s/works_pace_most(w)>there+1e-3) throw std::runtime_error("the station is older than its dock");
             if (probe.neighbour.lent_s>(taught_study_pace-1.0)*there+1e-3 || center_least_s(w.center,works_pace_most(w),w.study_pace_most(),probe.neighbour.lent_s)>there+1e-3) throw std::runtime_error("the control center is older than its dock");
             if (w.station.collectors*collector_make_s+std::max(0.0,w.station.spin_s)>there*w.station.count(4)+1e-3) throw std::runtime_error("the sun collectors are older than their dock");
-            if (w.station.swarm.out()*seed_make_s/works_pace_most(w)>there+1e-3 || swarm_least_s(w.station.swarm)>there+1.0) throw std::runtime_error("the star swarm is older than its dock");
+            if (w.station.swarm.out()*seed_make_s/works_pace_most(w)>there+1e-3 || swarm_least_s(w.station.swarm)>there+1.0 || w.station.swarm.lens_paid()*lens_make_s-w.station.swarm.lens_s>there+1.0) throw std::runtime_error("the star swarm is older than its dock");
+            if (const auto& f = probe.orbit->stars; f.asleep() && f.trip_share > (f.at < 0 || f.to < 0 ? beam_sail_share(w.station.swarm.lens) : sail_light_share) * (1.0 + 1e-9)) throw std::runtime_error("no beam pushes a sail that fast");
             if (w.station.great.out()*heart_make_s/works_pace_most(w)+great_least_s(w.station.great)>there+1.0) throw std::runtime_error("the great ships are older than their dock");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
