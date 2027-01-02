@@ -137,6 +137,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_voyage"),&EverwardSim::get_voyage);
     ClassDB::bind_method(D_METHOD("plot_voyage","to","side"),&EverwardSim::plot_voyage);
     ClassDB::bind_method(D_METHOD("forget_voyage"),&EverwardSim::forget_voyage);
+    ClassDB::bind_method(D_METHOD("get_old_wrecks"),&EverwardSim::get_old_wrecks);
+    ClassDB::bind_method(D_METHOD("get_wreck_limbs"),&EverwardSim::get_wreck_limbs);
+    ClassDB::bind_method(D_METHOD("flash_at_wreck"),&EverwardSim::flash_at_wreck);
     ClassDB::bind_method(D_METHOD("get_living_world"),&EverwardSim::get_living_world);
     ClassDB::bind_method(D_METHOD("get_world_sky"),&EverwardSim::get_world_sky);
     ClassDB::bind_method(D_METHOD("get_world_sky_at","t_s"),&EverwardSim::get_world_sky_at);
@@ -2975,6 +2978,43 @@ Dictionary EverwardSim::get_voyage() const {
 }
 bool EverwardSim::plot_voyage(int64_t to, Vector3 side) {return core_.plot_voyage(static_cast<int>(to),{side.x,side.y,side.z});}
 bool EverwardSim::forget_voyage() {return core_.forget_voyage();}
+// Old Wrecks Mk I (docs/OLD_WRECKS_MK1.md): empty until the ship is there, or something is known.
+Dictionary EverwardSim::get_old_wrecks() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& w=core_.wrecks();
+    if (!core_.at_wrecks() && !w.any()) return d;
+    const auto three=[](const std::array<double,3>& x) {return Vector3(x[0],x[1],x[2]);};
+    const auto name=[](std::string_view x) {return String(std::string(x).c_str());};
+    const int at=core_.wreck_in_view(); const auto& lamp=core_.wreck_lamp();
+    d["here"]=core_.at_wrecks(); d["middle_m"]=three(wreck_to_flight_m({}));
+    d["in_view"]=at<0 ? String() : name(wreck_traces[static_cast<std::size_t>(at)].id);
+    d["reach_m"]=wreck_reach_m; d["known"]=w.known(); d["known_most"]=static_cast<int>(wreck_trace_count); d["all"]=w.all();
+    d["flashes"]=lamp.flashes; d["wrong"]=lamp.wrong; d["pause_s"]=wreck_pause_s;
+    Array traces;
+    for (std::size_t i=0;i<wreck_trace_count;++i) {
+        const auto& t=wreck_traces[i]; Dictionary q;
+        q["id"]=name(t.id); q["at_m"]=three(wreck_to_flight_m(t.at_m)); q["out"]=three(t.out); q["record"]=t.record;
+        q["species"]=t.species<0 ? String() : name(species_v1[static_cast<std::size_t>(t.species)].id);
+        q["beats"]=t.record ? species_v1[static_cast<std::size_t>(t.species)].count_base : 0;
+        q["share"]=w.look_s[i]/wreck_look_s; q["seen"]=w.seen(i); q["answered"]=w.answered[i]; q["done"]=w.done(i);
+        traces.push_back(q);
+    }
+    d["traces"]=traces;
+    return d;
+}
+// What is solid of them: {kind, species, points (Vector4: place from their middle, thickness)}.
+Array EverwardSim::get_wreck_limbs() const {
+    using namespace everward::simulation;
+    Array out;
+    for (const auto& l:wreck_limbs()) {
+        Dictionary d; d["kind"]=String(std::string(l.kind).c_str()); d["species"]=String(std::string(species_v1[static_cast<std::size_t>(l.species)].id).c_str());
+        Array points; for (std::size_t i=0;i<l.count;++i) points.push_back(Vector4(l.at[i].x,l.at[i].y,l.at[i].z,l.at[i].r));
+        d["points"]=points; out.push_back(d);
+    }
+    return out;
+}
+bool EverwardSim::flash_at_wreck() {return core_.flash_at_wreck();}
 // Living World Mk I (docs/LIVING_WORLD_MK1.md).
 Dictionary EverwardSim::get_living_world() const {
     using namespace everward::simulation;

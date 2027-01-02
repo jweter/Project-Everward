@@ -340,6 +340,9 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 	if up.skin!=null and called.is_empty():
 		return t.look_step("You went there yourself, and the ring of the dock is empty again. The next one in it can only be woken: it will be somebody else.","press G to design it, or press J to go somewhere else")
 	var blue:=blue_light(up)
+	var glints:=two_glints(up)
+	if not glints.is_empty() and (blue.is_empty() or int(t.host.sim.get_living_world().get("crossings",0))>0):
+		return glints
 	if not blue.is_empty():
 		return blue
 	var others:=new_worlds(up)
@@ -431,6 +434,30 @@ func new_worlds(up: Node) -> Dictionary:
 func stay_beside(up: Node) -> String:
 	return up.advice() if up.gap()>=36.0 else "hold Space to stop beside the dock" if up.speed()>0.02 else "press T to let time pass"
 
+## The two ships nobody here built (docs/OLD_WRECKS_MK1.md): what the survey picture shows of them.
+func two_glints(up: Node) -> Dictionary:
+	if not t.host.sim.has_method("get_old_wrecks") or not up.works["bodies"][up.OLD_PLACE]["seen"] or up.voyage["places"][up.OLD_PLACE+1]["been"]:
+		return {}
+	return t.look_step("In your survey probe's picture of the great rock two glints stand high above the ground. They come back with every turn, always as far apart as before. Nothing in your records does that.","press J and choose the great rock")
+
+## Among them: what was found last, and what to do next.
+func old_ones(up: Node) -> Dictionary:
+	if not up.at_old():
+		return {}
+	var found: Array=up.WreckNotes.entries(up.old)
+	if up.to_old:
+		var now: Dictionary=up.trace(up.old_goal)
+		if up.before_trace() and now.get("seen",false):
+			return t.look_step(" ".join(up.WreckNotes.SEEN[up.old_goal]),up.advice())
+		if found.is_empty():
+			return t.look_step("One is dark and looks grown. The other is pale, in many pieces that do not touch. Both are as long as a street, and both are dead, or nearly.",up.advice())
+		return t.look_step("%s: %s %s"%up.last_found(),up.advice())
+	if found.is_empty():
+		return t.look_step("Two long shapes hang above %s, one dark and one pale. They are not rock, and nobody you know built them."%up.name_of(up.place()),"press Y to fly up to them, or press H to mine here once you are beside the ground" if not up.at_rock() else "press Y to fly up to them, or press H to mine here")
+	if not up.old["all"] and up.to_goal().length()>60.0 and not up.at_rock():
+		return t.look_step("You understand %d of %d things about the two old wrecks."%[int(up.old["known"]),int(up.old["known_most"])],"press Y to go on looking, or press J to go home")
+	return {}
+
 func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 	var where: String=up.name_of(up.goal_place())
 	if up.plotted():
@@ -449,6 +476,11 @@ func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
 	if h["state"]!="docked" or float(h["hold_kg"])>0.0:
 		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
+	var others:=old_ones(up)
+	if not others.is_empty():
+		return others
+	if up.at_old() and up.old["all"] and not up.arrived() and dug<=0.0:
+		return t.look_step("%s: %s %s"%up.WreckNotes.LAST,"press O to read all of it again, or press J to go home")
 	if dug>0.0:
 		return t.look_step("%.0f kg of %s lie in your bays."%[dug,where],"press J to go home, or on to the next place")
 	if up.at_rock() and String(h["rock_blocker"]).is_empty():

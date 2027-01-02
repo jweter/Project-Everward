@@ -1627,6 +1627,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             }
             e.set("world", std::move(c));
         }
+        if (const auto& w = o.wrecks; w.any()) {
+            JsonValue c = JsonValue::make_object(), look = JsonValue::make_object(), answered = JsonValue::make_array();
+            for (std::size_t i = 0; i < wreck_trace_count; ++i) {
+                if (w.look_s[i] > 0.0) look.set(std::string(wreck_traces[i].id), JsonValue(w.look_s[i]));
+                if (w.answered[i]) answered.push_back(JsonValue(std::string(wreck_traces[i].id)));
+            }
+            c.set("look_s", std::move(look)); c.set("answered", std::move(answered));
+            e.set("wrecks", std::move(c));
+        }
         if (const auto& n = o.worlds; n.any()) {
             JsonValue c = JsonValue::make_object(), all = JsonValue::make_array();
             c.set("version", detail::int64_to_json(new_worlds_version)); c.set("seed", detail::int64_to_json(n.seed)); c.set("found", detail::int64_to_json(n.found));
@@ -2513,6 +2522,16 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     if (in >= 0) { std::array<double, 5> at{}; from(*b, "at", at); w.body = {static_cast<int>(in), at[0], at[1], at[2], at[3], 0.0, 0.0, at[4]}; }
                 }
             }
+        }
+        if (const JsonValue* c = e->find("wrecks")) {
+            auto& w = o.wrecks;
+            const auto& look = c->require("look_s"); const auto& answered = c->require("answered").as_array();
+            std::size_t known = 0;
+            for (std::size_t i = 0; i < wreck_trace_count; ++i) {
+                if (const JsonValue* s = look.find(std::string(wreck_traces[i].id))) { w.look_s[i] = s->as_double(); ++known; }
+                for (const auto& a : answered) if (a.as_string() == wreck_traces[i].id) w.answered[i] = true;
+            }
+            if (!w.any() || known != look.as_object().size() || static_cast<std::ptrdiff_t>(answered.size()) != std::count(w.answered.begin(), w.answered.end(), true)) throw std::runtime_error("invalid old wrecks");
         }
         if (const JsonValue* c = e->find("new_worlds")) {
             auto& n = o.worlds;

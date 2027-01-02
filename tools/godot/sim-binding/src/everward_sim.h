@@ -145,6 +145,9 @@ public:
     Dictionary get_voyage() const;
     bool plot_voyage(int64_t to, Vector3 side);
     bool forget_voyage();
+    Dictionary get_old_wrecks() const;
+    Array get_wreck_limbs() const;
+    bool flash_at_wreck();
     Dictionary get_living_world() const;
     Dictionary get_world_sky() const;
     Dictionary get_world_sky_at(double t_s) const;
