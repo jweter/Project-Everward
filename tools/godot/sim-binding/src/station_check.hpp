@@ -27,7 +27,7 @@ inline void check_great_ship(everward::binding::SimCore& s) {
     assert(!s.great_sets_out("") && s.great_sets_out("Atlas") && !s.great_sets_out("Atlas")); twice(s.save_json());
     run(s, [&] {return s.works().station.great.ships[0].home();}, 800); twice(s.save_json());
     assert(s.works().station.light_gain(2) > 1.0 + s.works().station.swarm.gain() + 0.06);
-    for (int k = 0; k < 10; ++k) {
+    for (int k = 0; k < 11; ++k) {
         auto g = deserialize_save_game(part); auto& w = g.probes[0].orbit->works; auto& y = w.station.great; auto& it = y.ships[0];
         if (k == 0) it.work = 1.5;
         if (k == 1) it.orders.push_back(it.orders[0]);
@@ -39,6 +39,7 @@ inline void check_great_ship(everward::binding::SimCore& s) {
         if (k == 7) it.name = "Atlas";
         if (k == 8) {w.making = "heart"; w.make_s = 1.0;}
         if (k == 9) it.visited = true;                         // by nobody: it is not home
+        if (k == 10) it.landed = true;
         SimCore bad;
         if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "GREAT forged %d was accepted\n", k); std::abort();}
     }

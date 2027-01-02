@@ -207,6 +207,8 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "great-section", stand, "Section %d of 12" % (0 if stand == 0 else (stand - 1) % 12 + 1), "Four million tons, and it holds.")
 	var seen := ships.filter(func(s): return s["visited"])
 	add(out, "great-visit", seen.size(), "Beside %s" % ("a great ship" if seen.is_empty() else String(seen[-1]["name"])), "You flew there in a ship you drew. Its halls have gas for you.")
+	var held := ships.filter(func(s): return s.get("landed", false))
+	add(out, "great-hall", held.size(), "In the halls of %s" % ("a great ship" if held.is_empty() else String(held[-1]["name"])), "Its arms hold your ship, and its hoses fill the tanks.")
 	add(out, "great-ship", whole.size(), "A great ship" if whole.is_empty() else String(whole[-1]["name"]), "1.2 km across, and it came when you called. Look up.")
 	for p in center.get("programs", []):
 		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])

@@ -169,6 +169,8 @@ struct OwnWheel {
     int gate{-1};                                      // the next hoop, -1 while nobody counts
     int passed{};
     double trial_s{}, last_s{}, bump_mps{}, gas_kgps{};
+    bool held{};                                       // by the arms of a hall, until it is pushed or turned
+    [[nodiscard]] bool asked() const { for (std::size_t i = 0; i < 3; ++i) if (command.push[i] != 0.0 || command.turn[i] != 0.0) return true; return false; }
 };
 // True when it went through the hoop it had to go through.
 inline bool trial_step_v1(OwnWheel& w, OwnShip& s, const Way& before, double dt) {

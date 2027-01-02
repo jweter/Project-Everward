@@ -137,6 +137,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_own_ship_blocker", "which"), &EverwardSim::get_own_ship_blocker);
     ClassDB::bind_method(D_METHOD("fly_own_ship", "which"), &EverwardSim::fly_own_ship);
     ClassDB::bind_method(D_METHOD("steer_own_ship", "push", "turn", "brake"), &EverwardSim::steer_own_ship);
+    ClassDB::bind_method(D_METHOD("hold_own_ship"), &EverwardSim::hold_own_ship);
     ClassDB::bind_method(D_METHOD("let_go_own_ship"), &EverwardSim::let_go_own_ship);
     ClassDB::bind_method(D_METHOD("tow_own_ship", "which"), &EverwardSim::tow_own_ship);
     ClassDB::bind_method(D_METHOD("fill_own_ship"), &EverwardSim::fill_own_ship);
@@ -2946,7 +2947,17 @@ Array EverwardSim::get_own_ships() const {
         const auto& great = core_.works().station.great;
         if (const int g = great_signal(great, at.position_m, rock_centre_m); g >= 0) {
             const auto berth = great_berth(static_cast<std::size_t>(g)); const auto& big = great.ships[static_cast<std::size_t>(g)];
-            d["great"] = String::utf8(big.name.c_str()); d["great_m"] = std::max(0.0, great_hull_gap(big.form, great_local(berth, at.position_m)).gap_m - s.shape.wide_m);
+            d["great"] = String::utf8(big.name.c_str()); d["great_m"] = std::max(0.0, great_gap(big, great_local(berth, at.position_m)).gap_m - s.shape.wide_m);
+            const auto here = great_local(berth, at.position_m);
+            Way mouth{};
+            if (const int k = great_mouth(big, here, mouth); k >= 0) {
+                // The nearest mouth of a hall, and that hall: the middle of its floor, the way through it and up.
+                const auto world = [&](const Way& v) { auto p = great_world(berth, v); for (std::size_t i = 0; i < 3; ++i) p[i] += berth.at[i]; return three(p); };
+                const auto h = great_hall(big.form, k);
+                d["mouth_m"] = world(mouth); d["mouth_off_m"] = own_apart_m(mouth, here);
+                d["hall_floor_m"] = world(h.floor); d["hall_through"] = three(great_world(berth, h.axes[0])); d["hall_up"] = three(great_world(berth, h.axes[1])); d["hall_size_m"] = Vector3(hall_through_m, hall_high_m, hall_along_m);
+                if (hall_holds(h, here) && !s.towed()) { d["hall"] = d["great"]; d["arms_ready"] = slow_for_arms(at); }
+            }
             d["at_hangar"] = great_beside(great, at.position_m, true) >= 0;
         } d["tow_left_s"] = s.towed() ? std::max(0.0, own_tow_time_s(all, i) - s.tow_s) : 0.0; d["towed"] = s.towed();
         const auto version = [](int a, int c) { return String((std::to_string(a) + "." + std::to_string(c)).c_str()); };
@@ -2965,7 +2976,7 @@ Dictionary EverwardSim::get_own_wheel() const {
     const auto& s = core_.works().yard.ships[w->which];
     const auto three = [](const Way& v) { return Vector3(v[0], v[1], v[2]); };
     d["which"] = static_cast<int64_t>(w->which); d["gate"] = w->gate; d["passed"] = w->passed; d["gates"] = trial_gates; d["trial_s"] = w->trial_s; d["last_s"] = w->last_s;
-    d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
+    d["held"] = w->held; d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
     PackedVector3Array at, way;
     for (int i = 0; i < trial_gates; ++i) { at.push_back(three(trial_gate_m(i))); way.push_back(three(trial_way(i))); }
     d["gate_m"] = at; d["gate_way"] = way; d["gate_r_m"] = trial_gate_r_m(s);
@@ -2974,6 +2985,7 @@ Dictionary EverwardSim::get_own_wheel() const {
 String EverwardSim::get_own_ship_blocker(int64_t which) const { return String::utf8(core_.own_ship_blocker(static_cast<int>(std::clamp<int64_t>(which, -2, 1000))).c_str()); }
 bool EverwardSim::fly_own_ship(int64_t which) { return which >= -1 && which < 1000 && core_.fly_own_ship(static_cast<int>(which)); }
 bool EverwardSim::steer_own_ship(const Vector3& push, const Vector3& turn, bool brake) { return core_.steer_own_ship({{push.x, push.y, push.z}, {turn.x, turn.y, turn.z}, brake}); }
+bool EverwardSim::hold_own_ship() { return core_.hold_own_ship(); }
 bool EverwardSim::let_go_own_ship() { return core_.let_go_own_ship(); }
 bool EverwardSim::tow_own_ship(int64_t which) { return which >= 0 && which < 1000 && core_.tow_own_ship(static_cast<int>(which)); }
 double EverwardSim::fill_own_ship() { return core_.fill_own_ship(); }
@@ -3133,7 +3145,7 @@ Dictionary EverwardSim::get_works() const {
                 e["form"] = s.form; e["way_s"] = s.way_s; e["way_share"] = 1.0 - s.way_s / heart_way_s; e["built"] = built; e["orders"] = orders; e["work"] = s.work; e["done"] = s.done();
                 e["section_s"] = section_s(s, share); e["light_s"] = section_light_s(share); e["hands_s"] = section_hands_s(s);
                 e["power_made"] = p.power_made(); e["power_used"] = p.power_used(); e["heat_made"] = p.heat_made(); e["heat_shed"] = p.heat_shed(); e["engines"] = p.count(great_engine); e["planned"] = p.done(); e["off_x"] = off[0]; e["off_y"] = off[1];
-                e["faults"] = faults; e["ready"] = great_ready(s); e["name"] = String::utf8(s.name.c_str()); e["home_share"] = s.home_s < 0.0 ? -1.0 : s.home_s / great_home_s; e["home"] = s.home(); e["visited"] = s.visited;
+                e["faults"] = faults; e["ready"] = great_ready(s); e["name"] = String::utf8(s.name.c_str()); e["home_share"] = s.home_s < 0.0 ? -1.0 : s.home_s / great_home_s; e["home"] = s.home(); e["visited"] = s.visited; e["landed"] = s.landed;
                 ships.push_back(e);
             }
             g["open"] = t.swarm.marks() >= 1 || y.out() > 0; g["heart"] = y.heart; g["ships"] = ships; g["kinds"] = kinds; g["forms"] = forms; g["at_work"] = y.at_work();

@@ -160,6 +160,7 @@ static func dress(what: String) -> Material:
 		match what:
 			"hull": _dress[what] = _skin(Color(0.088, 0.092, 0.102), 0.72, 0.44, 0.08)
 			"city": _dress[what] = _skin(Color(0.070, 0.070, 0.076), 0.60, 0.46, 0.40, Color(1.0, 0.66, 0.30), 3.0)
+			"deck": _dress[what] = _skin(Color(0.060, 0.062, 0.068), 0.55, 0.50, 0.0)
 			"armor": _dress[what] = _skin(Color(0.160, 0.168, 0.185), 0.82, 0.34, 0.0)
 			"bronze": _dress[what] = _skin(Color(0.36, 0.235, 0.115), 0.92, 0.34, 0.0)
 			"bed": _dress[what] = _skin(Color(0.05, 0.10, 0.03), 0.0, 0.9, 0.05)
@@ -229,7 +230,7 @@ static func _towers(m: Mass, g: Transform3D, wide: float, long: float, tall: flo
 			m.box("hull", _off(at, 0, h + 0.13, 0), Vector3(0.018, 0.26, 0.018))
 			m.box("lamp", _off(at, 0, h + 0.27, 0), Vector3(0.022, 0.022, 0.022))
 
-static func _lattice(m: Mass, at: int, i: int, long: float) -> void:
+static func _lattice(m: Mass, at: int, i: int, long: float, hall: bool) -> void:
 	var t := (i + 0.5)/SLICES*2.0 - 1.0
 	var g := path(0, at, t)
 	# The beam is square to the cube, not to the way out.
@@ -259,7 +260,7 @@ static func _lattice(m: Mass, at: int, i: int, long: float) -> void:
 		var side := Transform3D(turn, f.origin)
 		if dice.randf() < 0.6:
 			m.box("hull", _off(side, dice.randf_range(-0.1, 0.1), 0.46, dice.randf_range(-0.1, 0.1)), Vector3(0.42, 0.22, long*dice.randf_range(0.45, 0.9)), dice.randf(), Vector2(0.9, 0.9))
-		if k < 2 and dice.randf() < 0.55:      # a terrace, with a town on it
+		if k < 2 and not hall and dice.randf() < 0.55:      # a terrace, with a town on it
 			var deck := _off(side, 0, 0.0, 0)
 			var wide := dice.randf_range(0.6, 1.2)
 			m.box("hull", _off(deck, 0.45 + wide*0.5, -0.1, 0), Vector3(wide, 0.07, long*0.62), 0.6)
@@ -314,6 +315,36 @@ static func _facet(m: Mass, at: int, i: int, long: float) -> void:
 				m.box("armor", _off(here, 0, -0.10 + up, 0), Vector3(deep*0.99, 0.16, long*0.99), dice.randf(), Vector2(0.96, 0.96))
 				if dice.randf() < 0.3:
 					m.box("armor", _off(here, 0, 0.02 + up, 0), Vector3(deep*0.6, 0.12, long*0.6), dice.randf(), Vector2(0.8, 0.8))
+
+## Half of the hall of a hangar, which goes right through it: as large as great_visit.hpp says.
+const HALL_FLOOR := [0.78, 0.68, 0.12]
+static func _hall(m: Mass, form: int, at: int, s: float, dice: RandomNumberGenerator) -> void:
+	var f := _off(path(form, at, 0.0), 0, HALL_FLOOR[form], 0)
+	m.box("deck", _off(f, 0, -0.04, s*0.29), Vector3(1.30, 0.08, 0.58), 0.35)
+	m.box("hull", _off(f, 0, -0.33, s*0.24), Vector3(0.80, 0.52, 0.48), 0.5, Vector2(1.45, 1.1))      # what it stands on
+	m.box("armor", _off(f, 0, 0.64, s*0.29), Vector3(1.30, 0.08, 0.58), 0.6)
+	m.box("armor", _off(f, 0, 0.30, s*0.54), Vector3(1.30, 0.76, 0.08), 0.45)
+	# Inside: galleries with windows along the wall, lights under the roof, lamps that lead the way in.
+	for y in [0.13, 0.27, 0.41]:
+		m.box("city", _off(f, 0, y, s*0.494), Vector3(1.22, 0.085, 0.012), dice.randf())
+		m.box("bronze", _off(f, 0, y - 0.052, s*0.488), Vector3(1.24, 0.010, 0.024), 0.5)
+	for x in [-0.45, -0.15, 0.15, 0.45]:
+		m.box("bay", _off(f, x, 0.596, s*0.22), Vector3(0.05, 0.008, 0.36))
+		m.box("bronze", _off(f, x, 0.30, s*0.485), Vector3(0.022, 0.60, 0.030), 0.5)
+	for k in range(13):
+		for z in [0.13, 0.42]:
+			m.box("lamp", _off(f, -0.60 + 0.1*k, 0.002, s*z), Vector3(0.010, 0.004, 0.010))
+	for k in range(7):
+		var h := dice.randf_range(0.02, 0.05)
+		m.box("armor", _off(f, dice.randf_range(-0.55, 0.55), h*0.5, s*0.455), Vector3(dice.randf_range(0.03, 0.09), h, 0.035), dice.randf())
+	# The rim of light round both mouths.
+	for x in [-0.652, 0.652]:
+		m.box("bronze", _off(f, x, 0.30, s*0.52), Vector3(0.03, 0.70, 0.035), 0.4)
+		m.box("bronze", _off(f, x, 0.62, s*0.26), Vector3(0.03, 0.035, 0.52), 0.4)
+		m.box("bay", _off(f, x*1.02, 0.30, s*0.503), Vector3(0.014, 0.60, 0.010))
+		m.box("bay", _off(f, x*1.02, 0.598, s*0.25), Vector3(0.014, 0.010, 0.50))
+		m.box("bay", _off(f, x*1.02, 0.0, s*0.25), Vector3(0.014, 0.008, 0.50))
+	_towers(m, _off(f, 0, 0.67, s*0.29), 1.1, 0.5, 0.5, 9, dice)
 
 ## What the section is for, on the outer side of its hull.
 static func _district(m: Mass, form: int, kind: int, at: int, i: int, long: float) -> void:
@@ -389,6 +420,9 @@ static func _district(m: Mass, form: int, kind: int, at: int, i: int, long: floa
 				m.box("bronze", rib, Vector3(a.distance_to(b)*1.06, 0.03, 0.035))
 		5:      # halls with lit mouths, and small craft before them
 			if not inner: return
+			if i == SLICES/2 or i == SLICES/2 - 1:
+				_hall(m, form, at, -1.0 if i < SLICES/2 else 1.0, dice)
+				return
 			m.box("hull", _off(g, 0, 0.24, 0), Vector3(1.30, 0.50, long*0.94), 0.6, Vector2(0.9, 1.0))
 			for s in [-1.0, 1.0]:
 				m.box("bay", _off(g, s*0.635, 0.20, 0), Vector3(0.05, 0.22, long*0.62))
@@ -416,7 +450,7 @@ static func section(form: int, kind: int, at: int, from := 0, to := SLICES) -> D
 	var long := path(form, at, 1.0/SLICES).origin.distance_to(path(form, at, -1.0/SLICES).origin)
 	for i in range(from, to):
 		match form:
-			0: _lattice(m, at, i, long)
+			0: _lattice(m, at, i, long, kind == 5 and absi(2*i + 1 - SLICES) < 4)      # nothing before the mouths of a hall
 			1: _ring(m, at, i, long, kind)
 			2: _facet(m, at, i, long)
 		if kind >= 0:

@@ -7,6 +7,7 @@ const MainEngine := preload("res://earned_eye/main_engine.gd")
 const BELLS := {"engine":[Vector3.ZERO, 1.12], "twin":[Vector3(0, 0.92, 0), 0.84]}     # where on the part, and how wide
 const NEXT := Color(1.0, 0.66, 0.24)
 const LATER := Color(0.40, 0.78, 0.95)
+const GreatHull := preload("res://earned_eye/great_hull.gd")
 const TURN_IN := 3.2              # how fast the eye comes round behind the ship
 
 class Ship:
@@ -15,6 +16,10 @@ class Ship:
 	var puffs: Array = []          # {node, glow, at, push}: the small jets, in the ship's flight axes
 	var long := 1.0
 	var wide := 1.0
+	var arms: Node3D               # of a hall, that hold it
+	var reach := 0.0               # how far they have come, 0 to 1
+	var held: Dictionary = {}      # where
+	var held_at := Vector3.ZERO
 
 var ships: Array = []
 var all: Array = []               # get_own_ships
@@ -31,6 +36,7 @@ var was_last := 0.0
 var knock_s := 0.0
 var was_bump := 0.0
 var lamp: SpotLight3D             # of the small craft that carries the eye
+var hall_lights: Array[OmniLight3D] = []
 
 func _init() -> void:
 	name = "OwnFleet"
@@ -144,7 +150,10 @@ func follow(sim: Object, ask: Array, delta: float) -> void:
 	while same < mini(ships.size(), all.size()) and ships[same].body.drawing == all[same]["drawing"]:
 		same += 1
 	while ships.size() > same:
-		ships.pop_back().body.queue_free()
+		var gone: Ship = ships.pop_back()
+		gone.body.queue_free()
+		if gone.arms != null:
+			gone.arms.queue_free()
 	while ships.size() < all.size():
 		ships.append(_make(sim, all[ships.size()]))
 	for i in range(ships.size()):
@@ -153,6 +162,7 @@ func follow(sim: Object, ask: Array, delta: float) -> void:
 		var turn := Basis(d["attitude"] as Quaternion)
 		s.body.transform = Transform3D(Basis(-turn.y, turn.z, -turn.x)*float(d["drawing"]["size"]), d["centre_m"])
 		var here := flying() and which() == i
+		_hold(s, d, d.has("hall") and bool(d["still"]) and (not here or bool(wheel["held"])), delta)
 		var push: Vector3 = ask[0] if here else Vector3.ZERO
 		var spin: Vector3 = ask[1] if here else Vector3.ZERO
 		if here and bool(ask[2]) or not here and not bool(d["still"]) and not bool(d["towed"]):
@@ -171,7 +181,105 @@ func follow(sim: Object, ask: Array, delta: float) -> void:
 				p["glow"].set_shader_parameter("strength", p["on"]*(0.85 + 0.15*sin(clock*71.0)))
 				p["glow"].set_shader_parameter("beat", clock*3.0)
 	_course()
+	_light_hall()
 	_watch(delta)
+
+## The hall before the ship that is flown, or round one that lies there, is lit.
+func _light_hall() -> void:
+	var d := mine()
+	if not d.has("hall_floor_m") or float(d["mouth_off_m"]) > 700.0:
+		d = {}
+		for one in all:
+			if one.has("hall"):
+				d = one
+	while not d.is_empty() and hall_lights.size() < 2:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.86, 0.66)
+		l.omni_range = 95.0
+		l.omni_attenuation = 0.9
+		l.light_energy = 5.0
+		add_child(l)
+		hall_lights.append(l)
+	for i in range(hall_lights.size()):
+		hall_lights[i].visible = not d.is_empty()
+		if not d.is_empty():
+			var size: Vector3 = d["hall_size_m"]
+			hall_lights[i].position = (d["hall_floor_m"] as Vector3) + (d["hall_up"] as Vector3)*(size.y - 8.0) + (d["hall_through"] as Vector3)*size.x*(0.5 if i == 0 else -0.5)
+
+## Four arms out of the floor of the hall, two at its bow and two at its stern.
+func _hold(s: Ship, d: Dictionary, on: bool, delta: float) -> void:
+	if not on:
+		if s.arms != null:
+			s.reach = move_toward(s.reach, 0.0, delta/1.2)
+			if s.reach > 0.0 and d.has("hall_floor_m"):
+				_arms(s)
+			else:
+				s.arms.queue_free()
+				s.arms = null
+		return
+	if s.arms == null:
+		s.arms = Node3D.new()
+		add_child(s.arms)
+		for i in range(4):
+			for what in ["hull", "bronze", "pad", "pad", "lamp"]:
+				var n := MeshInstance3D.new()
+				n.mesh = _rod_mesh()
+				n.material_override = GreatHull.dress(what) if what != "pad" else _pad()
+				s.arms.add_child(n)
+		s.reach = 0.0 if flying() and ships[which()] == s else 1.0
+	elif s.reach >= 1.0 and s.held_at == d["centre_m"]:
+		return
+	s.reach = move_toward(s.reach, 1.0, delta/2.4)
+	s.held = d
+	s.held_at = d["centre_m"]
+	_arms(s)
+
+## They come up beside the ship, and then close on it.
+func _arms(s: Ship) -> void:
+	var d := s.held
+	var up: Vector3 = d["hall_up"]
+	var floor_m: Vector3 = d["hall_floor_m"]
+	var nose := (Basis(d["attitude"] as Quaternion).x).normalized()
+	var side := nose.cross(up).normalized() if absf(nose.dot(up)) < 0.95 else (d["hall_through"] as Vector3)
+	var big := float(d["drawing"]["size"])
+	var rise := smoothstep(0.0, 0.6, s.reach)
+	var shut := smoothstep(0.55, 1.0, s.reach)
+	var i := 0
+	for a in [-1.0, 1.0]:
+		for b in [-1.0, 1.0]:
+			var end: Vector3 = (d["centre_m"] as Vector3) + nose*a*0.28*s.long + side*b*1.5*big
+			var high := maxf((end - floor_m).dot(up), 0.5)
+			var foot: Vector3 = end - up*high + side*b*(1.5 + 0.35*high)
+			var open: Vector3 = end + side*b*(1.2 + 0.25*high)
+			var tip := foot.lerp(open, rise).lerp(end, shut)
+			var knee: Vector3 = foot.lerp(tip, 0.55) + side*b*(0.6 + 0.12*high)*rise
+			var thick := 0.16 + 0.14*big
+			var bits := [[foot, knee, thick*1.4], [knee, tip, thick], [tip - side*b*0.1, tip + side*b*0.16, thick*1.7], [foot, foot + up*0.4, thick*3.2], [foot + up*0.4, foot + up*0.46, thick*2.6]]
+			for bit in bits:
+				var way: Vector3 = bit[1] - bit[0]
+				var long := maxf(way.length(), 0.01)
+				var turn := Basis(Quaternion(Vector3.UP, way/long)) if way.length() > 0.01 else Basis.IDENTITY
+				(s.arms.get_child(i) as Node3D).transform = Transform3D(turn*Basis.from_scale(Vector3(bit[2], long, bit[2])), ((bit[0] as Vector3) + bit[1])*0.5)
+				i += 1
+
+static var _soft: StandardMaterial3D
+static func _pad() -> Material:
+	if _soft == null:
+		_soft = StandardMaterial3D.new()
+		_soft.albedo_color = Color(0.025, 0.026, 0.03)
+		_soft.roughness = 0.85
+	return _soft
+
+static var _round: CylinderMesh
+static func _rod_mesh() -> CylinderMesh:
+	if _round == null:
+		_round = CylinderMesh.new()
+		_round.top_radius = 1.0
+		_round.bottom_radius = 1.0
+		_round.height = 1.0
+		_round.radial_segments = 16
+		_round.rings = 1
+	return _round
 
 ## The hoops: the next one is warm and bright, the others show where the course goes.
 func _course() -> void:
@@ -235,7 +343,22 @@ func eye() -> Transform3D:
 	var far := maxf(s.long*0.95, s.wide*3.4) + 3.0
 	var at := s.body.global_position + behind*Vector3(far*0.16, far*0.40, far)
 	var to := s.body.global_position + behind*Vector3(far*0.02, -far*0.13, -far*0.15)      # so that it is clear of the panels below
+	at = _in_hall(at)
 	return Transform3D(Basis.looking_at(to - at, behind.y), at)
+
+## The eye stays between the walls, the floor and the roof of a hall.
+func _in_hall(at: Vector3) -> Vector3:
+	var d := mine()
+	if not d.has("hall"):
+		return at
+	var up: Vector3 = d["hall_up"]
+	var through: Vector3 = d["hall_through"]
+	var turn := global_transform*Transform3D(Basis(through, up, through.cross(up)), d["hall_floor_m"])
+	var size: Vector3 = d["hall_size_m"]
+	var p := turn.affine_inverse()*at
+	if absf(p.x) > size.x:
+		return at
+	return turn*Vector3(p.x, clampf(p.y, 2.5, size.y - 3.0), clampf(p.z, 3.0 - size.z, size.z - 3.0))
 
 # ------------------------------------------------------------------- what to tell the pilot
 
@@ -254,12 +377,16 @@ func order() -> String:
 		return "The signal is growing weak: come back. At %.0f m the tug takes over" % float(wheel["lost_m"])
 	if float(d["gas_kg"]) <= 0.0:
 		return "Its tanks are empty: H, and the tug brings it home"
+	if bool(wheel["held"]):
+		return "%s holds you. W takes you out again, L leaves the ship here" % d["great"]
+	if d.has("hall"):
+		return "L: its arms take hold of you, and fill the tanks" if bool(d["arms_ready"]) else "You are in a hall of %s. Space stops you" % d["great"]
 	if d.has("great") and float(d["great_m"]) < 6.0*speed() and speed() > 3.0:
 		return "%s is close. Space stops you" % d["great"]
 	if float(d["gas_kg"]) < 0.1*float(d["tank_kg"]) and float(d["gas_kg"]) < 60.0:
 		return "Little gas left. G fills it up, near the dock" + (" or before a hangar" if d.has("great") else "")
 	if d.get("at_hangar", false) and float(d["gas_kg"]) < 0.9*float(d["tank_kg"]):
-		return "You are before a hangar of %s. G fills the tanks" % d["great"]
+		return "You are before a hangar of %s. G fills the tanks, or fly in between the lights" % d["great"]
 	if int(wheel["gate"]) >= 0:
 		return "Through the first hoop, and the clock starts" if int(wheel["passed"]) == 0 else "Hoop %d of %d   %.1f s" % [int(wheel["passed"]) + 1, int(wheel["gates"]) + 1, float(wheel["trial_s"])]
 	return ""
@@ -280,6 +407,9 @@ func key(sim: Object, code: int) -> bool:
 		KEY_H:
 			sim.tow_own_ship(which())
 			read(sim)
+		KEY_L when sim.hold_own_ship():
+			read(sim)
+			say("The arms take hold. %.0f kg of gas aboard" % float(mine()["gas_kg"]))
 		KEY_L, KEY_BACKSPACE:
 			sim.let_go_own_ship()
 			read(sim)
@@ -289,10 +419,10 @@ func key(sim: Object, code: int) -> bool:
 
 func keys(scheme: String) -> Array:
 	return [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", scheme],
-		["T", "fly the hoops" if int(wheel["gate"]) < 0 else "hoops off"], ["G", "fill the tanks"], ["H", "tug brings it home"], ["L", "let go"]]
+		["T", "fly the hoops" if int(wheel["gate"]) < 0 else "hoops off"], ["G", "fill the tanks"], ["H", "tug brings it home"], ["L", "leave it here" if bool(wheel["held"]) else "arms take hold" if mine().has("hall") else "let go"]]
 
 ## One of them in a line, for the yard's desk.
 static func about(d: Dictionary) -> String:
 	if bool(d["towed"]):
 		return "%s %s: the tug brings it home, %.0f s" % [d["drawing"]["name"], d["version"], ceilf(float(d["tow_left_s"]))]
-	return "%s %s: %.0f kg of gas%s" % [d["drawing"]["name"], d["version"], float(d["gas_kg"]), ", best round %.1f s" % float(d["best_s"]) if float(d["best_s"]) > 0.0 else ""]
+	return "%s %s: %s%.0f kg of gas%s" % [d["drawing"]["name"], d["version"], "in a hall of %s, " % d["hall"] if d.has("hall") else "", float(d["gas_kg"]), ", best round %.1f s" % float(d["best_s"]) if float(d["best_s"]) > 0.0 else ""]

@@ -48,6 +48,7 @@ struct GreatShip {
     std::string name;
     double home_s{-1.0};                                   // since it set out for the dock; below zero before that
     bool visited{};                                        // by a ship of the player's own
+    bool landed{};                                         // and one was set down in a hall of it
     GreatShip() { built.fill(-1); }
     explicit GreatShip(int f) : form(f) { built.fill(-1); }
     [[nodiscard]] int done() const { return great_sections - static_cast<int>(std::count(built.begin(), built.end(), -1)); }
@@ -174,7 +175,7 @@ inline bool great_valid(const GreatYard& y) {
             if (o.at < 0 || o.at >= great_sections || o.kind < 0 || o.kind >= kinds || asked[static_cast<std::size_t>(o.at)]) return false;
             asked[static_cast<std::size_t>(o.at)] = true;
         }
-        if (!std::isfinite(s.home_s) || (s.visited && !s.home())) return false;
+        if (!std::isfinite(s.home_s) || (s.visited && !s.home()) || (s.landed && (!s.visited || s.count(great_hangar) == 0))) return false;
         if (s.home_s == -1.0) { if (!s.name.empty() || n + 1 < y.ships.size()) return false; }
         else if (s.home_s < 0.0 || s.home_s > great_home_s || s.name.empty() || !s.orders.empty() || !great_faults(s).empty()) return false;
     }

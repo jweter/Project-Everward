@@ -1640,6 +1640,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                             }
                             e.set("form", JsonValue(std::string(great_forms[static_cast<std::size_t>(s.form)].id))); e.set("way_s", JsonValue(s.way_s));
                             if (s.visited) e.set("visited", JsonValue(true));
+                            if (s.landed) e.set("landed", JsonValue(true));
                             e.set("built", std::move(built)); e.set("orders", std::move(orders)); e.set("work", JsonValue(s.work));
                             e.set("name", JsonValue(s.name)); e.set("home_s", JsonValue(s.home_s));
                             ships.push_back(std::move(e));
@@ -2656,6 +2657,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                             }
                             for (const auto& o : orders) s.orders.push_back({small(o.require("at")), great_kind(o.require("kind").as_string())});
                             if (const JsonValue* v = e.find("visited")) s.visited = v->as_bool();
+                            if (const JsonValue* v = e.find("landed")) s.landed = v->as_bool();
                             t.great.ships.push_back(std::move(s));
                         }
                         if (t.great.out() < 1) throw std::runtime_error("invalid great ship");

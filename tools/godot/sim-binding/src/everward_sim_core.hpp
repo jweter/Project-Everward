@@ -5618,6 +5618,20 @@ public:
         own_wheel_->gate=on ? 0 : -1; own_wheel_->passed=0; own_wheel_->trial_s=0.0;
         return true;
     }
+    // In a hall of a great ship its arms take hold, and its hoses fill the tanks. The player stays at the
+    // controls: a push or a turn, and the arms open.
+    bool hold_own_ship() {
+        if (!own_wheel_ || own_wheel_->held) return false;
+        auto& s=works_.yard.ships[own_wheel_->which];
+        const auto hall=great_aboard(works_.station.great,s.at.position_m);
+        if (hall.ship<0 || !slow_for_arms(s.at)) return false;
+        s.at.velocity_mps=s.at.rate_rps={};
+        own_wheel_->held=true; own_wheel_->command={};
+        fill_own_ship();
+        auto& big=works_.station.great.ships[static_cast<std::size_t>(hall.ship)];
+        big.visited=big.landed=true;
+        return true;
+    }
     bool let_go_own_ship() {const bool had=own_wheel_.has_value(); own_wheel_.reset(); return had;}
     bool tow_own_ship(int which) {
         auto& all=works_.yard.ships;
@@ -7337,6 +7351,7 @@ public:
             }
             OwnWheel* const w=own_wheel_ && own_wheel_->which==i ? &*own_wheel_ : nullptr;
             if (!w && s.still()) continue;
+            if (w && w->held) {if (!w->asked()) continue; w->held=false;}
             own_step_v1(s,w,flight_scheme(),[&](FlightState& at) {
                 double hit=frame_contact_v1(at,[&](const FlightState& x) {return own_rock_touch(x,s.shape);});
                 hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return own_touch(x,s.shape,dock_beam_m,[&](auto&& f) {dock_points(dock_standing(dock_),f);});}));
@@ -7348,7 +7363,7 @@ public:
                 };
                 for (std::size_t g=0;g<works_.station.great.ships.size();++g) if (const auto& big=works_.station.great.ships[g]; big.home()) {
                     const auto berth=great_berth(g);
-                    hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big.form,x,s.shape);}));
+                    hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big,x,s.shape);}));
                 }
                 if (voyage_.home() && ship_home()) hit=std::max(hit,off(*ship_));
                 if (legacy_) hit=std::max(hit,off(legacy_->at));

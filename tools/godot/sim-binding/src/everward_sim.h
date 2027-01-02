@@ -156,6 +156,7 @@ public:
     String get_own_ship_blocker(int64_t which) const;
     bool fly_own_ship(int64_t which);
     bool steer_own_ship(const Vector3& push, const Vector3& turn, bool brake);
+    bool hold_own_ship();
     bool let_go_own_ship();
     bool tow_own_ship(int64_t which);
     double fill_own_ship();

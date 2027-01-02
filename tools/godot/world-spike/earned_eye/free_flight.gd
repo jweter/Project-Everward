@@ -1980,6 +1980,26 @@ class Marks extends Control:
 			elif not hull.get_meta("met") or flight.craft_view():
 				var local := camera.global_basis.inverse()*(at - camera.global_position)
 				_arrow(seen, Vector2(local.x, -local.y), words)
+		_mouth(camera, area, scale, seen)
+	## The way into a hall of the great ship, for a ship that is flown.
+	func _mouth(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2) -> void:
+		var d: Dictionary = flight.fleet.mine() if flight.craft_view() else {}
+		if not d.has("mouth_m") or d.has("hall") or float(d["mouth_off_m"]) > 1700.0:
+			return
+		var at: Vector3 = flight.fleet.global_transform*(d["mouth_m"] as Vector3)
+		var words := "A HALL  %.0f m" % float(d["mouth_off_m"])
+		var spot := area.position + camera.unproject_position(at)*scale if not camera.is_position_behind(at) else Vector2(-1, -1)
+		if spot.x >= 0.0 and seen.grow(-30.0).has_point(spot):
+			var wide := clampf(50.0/camera.global_position.distance_to(at)/tan(deg_to_rad(camera.fov*0.5))*area.size.y*0.5, 9.0, 260.0)
+			for x in [-1.0, 1.0]:
+				for y in [-1.0, 1.0]:
+					var corner := spot + Vector2(x*wide, y*wide*0.6)
+					draw_line(corner, corner - Vector2(x*minf(14.0, wide*0.5), 0), Color(WARM, 0.9), 2.0, true)
+					draw_line(corner, corner - Vector2(0, y*minf(14.0, wide*0.5)), Color(WARM, 0.9), 2.0, true)
+			_words(spot - Vector2(0, wide*0.6 + 12.0), words, WARM, 13)
+		else:
+			var local := camera.global_basis.inverse()*(at - camera.global_position)
+			_arrow(seen, Vector2(local.x, -local.y), words)
 	## Something else hangs above this ground. A quiet mark: nobody has to go there.
 	func _not_rock(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2) -> void:
 		var at: Vector3 = flight.old_ones.global_position
