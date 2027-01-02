@@ -164,6 +164,7 @@ func run() -> void:
 	until(func(): return view.on_ground(), 40.0, "it stands on the ground")
 	wait(1.0)
 	check("ROVER" in view.phase() and "hold still" in next(), "the rover's eye is open: " + next())
+	check(stones_seen() == eye.sim.get_new_stones(Rect2(-470, -470, 940, 940)).size()/4, "every stone a wheel can meet is drawn")
 	wait(12.0)
 	check(int(info()["site_known"]) >= 2, "the first notes are made by themselves")
 	again("on the ground")
@@ -209,6 +210,13 @@ func run() -> void:
 	eye.queue_free()
 	await process_frame
 	quit(1 if failures > 0 else 0)
+
+func stones_seen() -> int:
+	var many := 0
+	for node in view.land.get_children():
+		if node is MultiMeshInstance3D and node.material_override == view.land.stone("rock"):
+			many += node.multimesh.instance_count
+	return many
 
 ## Drives to what the guide names, looks at it until it is in the notes, and round what is in the way.
 var turns := 0

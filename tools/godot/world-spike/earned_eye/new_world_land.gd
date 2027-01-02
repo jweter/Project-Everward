@@ -183,8 +183,10 @@ func steam(under: Node3D, at: Vector3, tall: float, wide: float, colour: Color, 
 	node.position = at
 
 func _stones(part: int) -> void:
-	var half := 400.0
-	var box := Rect2(Vector2(-half if part % 2 == 0 else 0.0, -half if part < 2 else 0.0), Vector2(half, half))
+	var half := 470.0          # all the ground a rover may drive on (new_roam_m), and a little more
+	# Stones are kept in squares of 7 m. The one that begins at 0 belongs to the first half, so none is drawn twice.
+	var from := Vector2(-half if part % 2 == 0 else 7.0, -half if part < 2 else 7.0)
+	var box := Rect2(from, Vector2(0.0 if part % 2 == 0 else half, 0.0 if part < 2 else half) - from)
 	var all: PackedFloat32Array = sim.get_new_stones(box)
 	var places := PackedVector2Array()
 	for i in range(0, all.size(), 4):
