@@ -165,6 +165,7 @@ static func first_free(try: Callable, first: int) -> int:
 func close_door(why := "") -> void:
 	if state == "linked":
 		say({"t": "bye"})
+		flush()
 		# The line stays up until the other game has read this: shutting it with words still unread
 		# here throws the goodbye away, and the other game would wait for us to come back.
 		leaving.append({"peer": peer, "outgoing": outgoing.duplicate(), "left_s": GOODBYE_LIMIT_S})
