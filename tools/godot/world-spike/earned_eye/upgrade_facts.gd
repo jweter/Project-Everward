@@ -76,6 +76,9 @@ const WORDS := {
 	"old-whole":{"was":"Two wrecks and seven riddles.", "now":"You know what neither record says.", "go":"Read the end of your notes with O.", "show":"reach", "label":"What you know"},
 	"lost-house":{"was":"You only knew their ships.", "now":"You know where some of them lived.", "go":"Listen at each of its three ends. One may still be alive.", "show":"reach", "label":"What you know"},
 	"woken-house":{"was":"A dead house, and a number left out.", "now":"It is awake, and its light stays on.", "go":"Look round inside. Something in there is not like the rest.", "show":"reach", "label":"What you know"},
+	"star-house":{"was":"Two old peoples, and nobody else.", "now":"Under this sun lived somebody else again.", "go":"Look at what stands round the house.", "show":"reach", "label":"What you know"},
+	"star-people":{"was":"A closed bud and an empty house.", "now":"It is open, and a light points to another star.", "go":"Read your notes with N. There is a new star on your map.", "show":"reach", "label":"What you know"},
+	"read-right":{"was":"Three ways to greet it, and only one was theirs.", "now":"You read them from their world.", "go":"Now count.", "show":"reach", "label":"What you know"},
 	"float-ring":{"was":"The bell held the jet, and metal can only get so hot.", "now":"A field holds it. Every kilogram of gas takes you further.", "go":"Burn hard, and watch how hot the ring gets.", "show":"bar", "from":100.0, "to":130.0, "unit":"%", "label":"Push, and speed from the same gas"},
 	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X. Then F, and you fly it.", "show":"reach", "label":"What you have made"},
 	"refit":{"was":"It flew with the parts it was first given.", "now":"It went back into the berth, and came out as its next version.", "go":"Take it round the hoops again. In the yard you can see what it was before.", "show":"reach", "label":"What you have made"},
@@ -89,8 +92,10 @@ const WORDS := {
 	"module-observatory":{"was":"The ship's own eye searched the sky.", "now":"A great mirror shows you where to look.", "go":"Search the sky with K.", "show":"reach", "label":"What you can see"},
 	"module-receiver":{"was":"All that light went past you.", "now":"Mirrors catch it, and the station uses it.", "go":"Have it make mirrors, with K.", "show":"make", "label":"Where the power comes from"},
 	"starlight":{"was":"All that light went out into the dark.", "now":"More of it is yours, and all your work goes faster.", "go":"Look at your star, from the sun station's card.", "show":"make", "label":"Where the power comes from"},
+	"star-beam":{"was":"Past the last world, the light was too thin to push a sail.", "now":"A lens holds it together, and the sail keeps gaining.", "go":"J: see how far the other stars are now.", "show":"reach", "label":"How far you can go"},
 	"great-heart":{"was":"Your dock was the largest place where you could build.", "now":"You build where the metal and the light are.", "go":"Say what its twelve sections are to be.", "show":"make", "label":"What you can build"},
 	"great-ship":{"was":"Your ships fitted into a berth.", "now":"Your dock would fit into one of its halls.", "go":"Look for it in the sky over your dock.", "show":"make", "label":"What you have made"},
+	"great-voyage":{"was":"The probe went alone, as far as its tank allowed.", "now":"Your great ship takes you, and the ships in its halls come along.", "go":"Look down from its hull, and send a lander to each place.", "show":"reach", "label":"Where you can go"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"mill":{"was":"Cold air, too thin to keep any warmth.", "now":"Iron dust in it holds the warmth back.", "go":"Build six of them, and the ground begins to help.", "show":"make", "label":"What you have made"},
@@ -104,7 +109,7 @@ const WORDS := {
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "great-section", "great-visit", "great-hall", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground", "lost-house"]
+const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "great-section", "great-visit", "great-hall", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground", "lost-house", "star-house", "read-right"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)

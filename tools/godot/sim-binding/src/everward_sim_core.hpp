@@ -5430,6 +5430,9 @@ public:
             if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; y.finning=false; return true;}
         return false;
     }
+    // Star Beam Mk I (docs/STAR_BEAM_MK1.md)
+    [[nodiscard]] std::string beam_blocker() const {return !stars_.home() ? "Your mirrors are at your own sun" : everward::simulation::lens_blocker(works_.station.swarm);}
+    bool grow_lens() {return beam_blocker().empty() && everward::simulation::lens_begin(works_.station.swarm);}
     // Star Heat Mk I (docs/STAR_HEAT_MK1.md)
     bool order_fins(std::string_view stone) {
         for (auto& y:works_.station.swarm.yards) if (y.at().id==stone && y.can_fin()) {y.finning=true; return true;}
@@ -5922,7 +5925,26 @@ public:
     }
     [[nodiscard]] NewWorldFacts new_facts(int i) const {return warm_facts(new_world_facts(worlds_.seed,static_cast<std::size_t>(i)),worlds_.worlds[static_cast<std::size_t>(i)].warm);}
     [[nodiscard]] double new_gas_kg(int i) const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),crossing_exhaust_mps(),new_burn_mps(new_facts(i),world_.made(5)));}
-    [[nodiscard]] std::string new_blocker(int i) const {
+    // Who goes: -1 the probe by itself, or a great ship with the probe and your other ships in its halls.
+    [[nodiscard]] const GreatShip* carrier() const {const auto& y=works_.station.great; return y.away<0 ? nullptr : &y.ships[static_cast<std::size_t>(y.away)];}
+    [[nodiscard]] double new_trip_s(int i,int big) const {return new_way_s(new_facts(i))*(big<0 ? 1.0 : great_slower(works_.station.great.ships[static_cast<std::size_t>(big)]));}
+    [[nodiscard]] int ships_in_halls(int big) const {const auto& y=works_.station.great; return static_cast<int>(std::count_if(works_.yard.ships.begin(),works_.yard.ships.end(),[&](const auto& s) {return !s.towed() && great_aboard(y,s.at.position_m).ship==big;}));}
+    [[nodiscard]] std::string carry_blocker(int big) const {
+        const auto& y=works_.station.great;
+        if (big<0 || big>=static_cast<int>(y.ships.size()) || !y.ships[static_cast<std::size_t>(big)].home()) return "That ship is not here";
+        if (!stars_.home()) return "The great ships wait at home";
+        if (!y.ships[static_cast<std::size_t>(big)].landed) return "Set a ship of yours down in one of its halls first";
+        for (const auto& s : works_.yard.ships)
+            if (!s.towed() && great_aboard(y,s.at.position_m).ship<0 && own_apart_m(s.at.position_m,great_berth(static_cast<std::size_t>(big)).at)<great_tip_m+great_near_m) return "One of your ships floats close to it. Bring it into a hall, or home";
+        return {};
+    }
+    // One for the probe and one for each ship in the halls, as long as there is a place without a rover.
+    [[nodiscard]] int landers_wanted(int i,int big) const {
+        int open=0;
+        for (const auto& s : worlds_.worlds[static_cast<std::size_t>(i)].sites) open+=!s.down;
+        return big<0 ? 1 : std::max(1,std::min(open,1+ships_in_halls(big)));
+    }
+    [[nodiscard]] std::string new_blocker(int i,int big=-1) const {
         if (!worlds_.any() || i<0 || i>=worlds_.found) return "Nobody has seen that place yet";
         if (!near_sun() && !worlds_.there()) return "The ship is on its way";
         if (worlds_.there() && worlds_.at==i && works_.yard.swarm && works_.yard.swarm->away()) return "Call the swarm back first";
@@ -5932,24 +5954,28 @@ public:
             if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
             if (!beside_rock() || !slow_enough_to_leave(*ship_)) return "Be beside the dock, and still";
         }
-        if (inventory_kg(propellant_lot)+1e-9<new_gas_kg(i)) return "It takes "+std::to_string(static_cast<int>(std::ceil(new_gas_kg(i))))+" kg of gas there and back, and there are "+std::to_string(static_cast<int>(inventory_kg(propellant_lot)))+" kg on board";
+        if (big>=0) {if (auto why=carry_blocker(big); !why.empty()) return why;}
+        else if (inventory_kg(propellant_lot)+1e-9<new_gas_kg(i)) return "It takes "+std::to_string(static_cast<int>(std::ceil(new_gas_kg(i))))+" kg of gas there and back, and there are "+std::to_string(static_cast<int>(inventory_kg(propellant_lot)))+" kg on board";
         if (worlds_.aboard==0 && world_iron_kg()+1e-9<new_lander_iron_kg) return "The lander takes "+std::to_string(static_cast<int>(new_lander_iron_kg))+" kg of iron, and there are "+std::to_string(static_cast<int>(world_iron_kg()))+" kg";
         return {};
     }
     // Out to it, or home again when the ship is there.
-    bool cross_to_new(int i) {
-        if (!new_blocker(i).empty()) return false;
+    bool cross_to_new(int i,int big=-1) {
+        if (!new_blocker(i,big).empty()) return false;
+        auto& great=works_.station.great;
+        if (worlds_.home()) great.away=std::max(-1,big);
         const double tank=inventory_kg(propellant_lot); const auto facts=new_facts(i);
-        const double burn=std::min(tank,world_burn_kg(new_burn_mps(facts,world_.made(5)),whole_dry_kg()+tank,crossing_exhaust_mps()));
-        if (worlds_.home() && worlds_.aboard==0) {
+        const double burn=great.away>=0 ? 0.0 : std::min(tank,world_burn_kg(new_burn_mps(facts,world_.made(5)),whole_dry_kg()+tank,crossing_exhaust_mps()));
+        if (worlds_.home()) for (int want=landers_wanted(i,great.away); worlds_.aboard<want && world_iron_kg()+1e-9>=new_lander_iron_kg;) {
             const double from_dock=stars_.home() ? std::min(new_lander_iron_kg,dock_.iron_kg) : 0.0;
-            dock_.iron_kg-=from_dock; worlds_.paid_dock_kg+=from_dock; worlds_.paid_own_kg+=new_lander_iron_kg-from_dock; worlds_.aboard=1;
+            dock_.iron_kg-=from_dock; worlds_.paid_dock_kg+=from_dock; worlds_.paid_own_kg+=new_lander_iron_kg-from_dock; ++worlds_.aboard;
         }
-        if (worlds_.lander=="waiting") {worlds_.lander="none"; worlds_.aboard=1;}
+        if (worlds_.lander=="waiting") {worlds_.lander="none"; ++worlds_.aboard;}
         for (auto& w:worlds_.worlds) for (auto& s:w.sites) {s.rover.mps=s.sea.diver.mps=0.0; s.sea.diver.in=false;}
         if (ship_home() && works_.yard.swarm && works_.yard.swarm->ready()) works_.yard.swarm->stage="aboard";
-        worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_way_s(facts);
-        runtime_.consume_stored_material_kg(propellant_lot,burn);
+        worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_trip_s(i,great.away);
+        if (great.away>=0) for (auto& s:works_.yard.ships) if (!s.towed() && great_aboard(great,s.at.position_m).ship==great.away) s.at.velocity_mps=s.at.rate_rps={};
+        if (burn>0.0) runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
         ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset(); own_wheel_.reset();
         return true;
@@ -6045,7 +6071,8 @@ public:
         if (to==stars_.at) return "You are there";
         if (!near_sun()) return "Come back to the ship and away from this world first";
         if (!stars_.sail_done()) return "The sail has "+std::to_string(stars_.sail)+" of "+std::to_string(sail_parts)+" petals";
-        if (to>=0 && star_gap_ly(star_sky(),stars_,stars_.at,to)>star_reach_ly) return "Too far for this sail. Go by a star between";
+        if (to>=0 && stars_.at>=0 && star_gap_ly(star_sky(),stars_,stars_.at,to)>star_reach_ly) return "Too far for this sail. Go by a star between";
+        if (to>=0 && star_gap_ly(star_sky(),stars_,stars_.at,to)>star_reach(beam_rings())) return "Too far for this sail. Go by a star between";
         if (stars_.home()) {
             if (!voyage_.home()) return "Fly home first";
             if (voyage_.plotted()) return "Forget the road first";
@@ -6055,10 +6082,12 @@ public:
         return {};
     }
     // How fast the sail would be now, as a share of the speed of light. Whatever pushes it harder goes in here.
-    [[nodiscard]] double sail_share() const {return sail_light_share;}
+    // The lens stands at our own sun: it helps on every way that begins or ends there.
+    [[nodiscard]] int beam_rings() const {return works_.station.swarm.lens;}
+    [[nodiscard]] double sail_share(int to) const {return stars_.at<0 || to<0 ? beam_sail_share(beam_rings()) : sail_light_share;}
     bool cross_to_star(int to) {
         if (!star_blocker(to).empty()) return false;
-        star_leave(stars_,worlds_,to,star_gap_ly(star_sky(),stars_,stars_.at,to),sail_share());
+        star_leave(stars_,worlds_,to,star_gap_ly(star_sky(),stars_,stars_.at,to),sail_share(to));
         ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset(); own_wheel_.reset();
         return true;
     }
@@ -6172,6 +6201,8 @@ public:
         const int who=worlds_.down() ? worlds_.people() : -1;
         return who>=0 && colony_tap(worlds_.colonies[static_cast<std::size_t>(who)],new_now_.colony);
     }
+    // Other Peoples Mk I (docs/OTHER_PEOPLES_MK1.md): a knock, a flash or a low note at what they left.
+    KinHeard call_kin(int way) {return worlds_.down() && worlds_.at_kin() ? kin_call(kin_at(worlds_.seed),worlds_.kin,new_now_.kin,way) : kin_nothing;}
     // A record at the old wrecks that was answered names the world its people lived on.
     [[nodiscard]] const NewWorlds& our_worlds() const {return stars_.home() ? worlds_ : stars_.ours;}   // those round the sun at home
     [[nodiscard]] bool colony_told(std::size_t people) const {
@@ -7511,7 +7542,7 @@ public:
                 const auto off=[&](const FlightState& body) {
                     return frame_contact_v1(at,[&](const FlightState& x) {auto t=probe_own_touch(body,x,s.shape); for (auto& o : t.out) o=-o; return t;});
                 };
-                for (std::size_t g=0;g<works_.station.great.ships.size();++g) if (const auto& big=works_.station.great.ships[g]; big.home()) {
+                for (std::size_t g=0;g<works_.station.great.ships.size();++g) if (const auto& big=works_.station.great.ships[g]; big.home() && static_cast<int>(g)!=works_.station.great.away) {
                     const auto berth=great_berth(g);
                     hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big,x,s.shape);}));
                 }
@@ -7548,6 +7579,7 @@ public:
     }
     [[nodiscard]] double ship_gas_spare_kg() const {
         const double tank=inventory_kg(propellant_lot);
+        if (carrier()) return std::max(0.0,tank-world_spare_kg);      // somebody else brings it home
         return std::max(0.0,tank-world_burn_kg(new_burn_mps(new_facts(worlds_.at),world_.made(5)),whole_dry_kg()+tank,ship_craft().exhaust_mps)-world_spare_kg);
     }
     // Nothing solid lets the ship in, under its own jets or in tow: a save from inside one is refused.
@@ -7581,6 +7613,9 @@ public:
         gather_at_star();
         new_worlds_grow_v1(worlds_,world_time_s());
         if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
+        if (worlds_.kin.answered && worlds_.kin.star==-1) kin_points(star_universe(stars_,worlds_),stars_,worlds_);
+        if (auto& great=works_.station.great; worlds_.home()) great.away=-1;
+        else if (great.away>=0 && worlds_.there()) great.ships[static_cast<std::size_t>(great.away)].sailed=true;
         advance_swarm();
         if (!ship_home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();

@@ -63,7 +63,7 @@ indexes. `our_sun` is false then, so whatever belongs only to the home sun must 
 
 ## Later
 
-- A faster way across: beams from collectors round a sun that push the sail, and ships built for it.
+- A faster way across: beams that push the sail are built, docs/STAR_BEAM_MK1.md. Ships made for it come later.
 - Messages from home that took years to arrive.
 - Double stars, and stars at the ends of their lives.
 - Other galaxies.

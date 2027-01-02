@@ -56,5 +56,7 @@ inline void check_new_worlds(const std::string& mended) {
         if (k == 0) {twice(t.save_json()); assert(t.save_json().find("\"colonies\"") != std::string::npos && t.new_worlds().colonies[p].answered && !t.tap_at_colony());}
     }
     assert(there.find("\"colonies\"") == std::string::npos);
+    // Other Peoples Mk I (docs/OTHER_PEOPLES_MK1.md): round our own sun there was no third people to greet.
+    {auto f = deserialize_save_game(there); f.probes[0].orbit->worlds.kin.look_s[0] = 2.5; SimCore t; assert(!t.load_json(serialize_save_game(f)) && there.find("\"kin\": {") == std::string::npos);}
     std::puts("NEW_WORLDS_NATIVE_PASS");
 }

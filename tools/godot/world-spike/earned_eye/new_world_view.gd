@@ -10,6 +10,7 @@ const NewOver := preload("res://earned_eye/new_world_over.gd")
 const NewGrow := preload("res://earned_eye/new_growth_guide.gd")
 const NewTide := preload("res://earned_eye/new_sea_guide.gd")
 const Colony := preload("res://earned_eye/lost_colony_words.gd")
+const Kin := preload("res://earned_eye/other_people_words.gd")
 const NewWarm := preload("res://earned_eye/new_warm_guide.gd")
 const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2, KEY_4:3, KEY_5:4, KEY_KP_4:3, KEY_KP_5:4}   # a place from above, a seed on the ground
 
@@ -275,13 +276,31 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_Z:
 			zoomed = not zoomed and over_land()
 		KEY_L:
-			if on_ground():
+			if on_ground() and not call_kin("light"):
 				host.sim.light_new_lamp(not info["lamp"])
 		KEY_K:
-			if host.sim.tap_at_colony() and land != null and land.house != null:
+			if call_kin("knock"):
+				pass
+			elif host.sim.tap_at_colony() and land != null and land.house != null:
 				land.house.tap()
+		KEY_U:
+			call_kin("hum")
 		KEY_C:
 			gaze = Vector2.ZERO
+	return true
+
+## A knock, a flash or a low note at what another people left. False where nothing waits for one.
+func call_kin(way: String) -> bool:
+	var k := Kin.of(info)
+	if k.is_empty() or not on_ground() or not k["near"] or k["answered"]:
+		return false
+	var heard: String = host.sim.call_kin(Kin.WAYS.find(way))
+	said = Kin.told(heard, way)
+	if land != null and land.house != null and heard != "no_air":
+		if way == "light":
+			land.house.flash = 1.0
+		if heard == "yes":
+			land.house.tap()
 	return true
 
 func _turn_away() -> void:
@@ -318,7 +337,7 @@ func _home_key() -> void:
 		return
 	if asked_home <= 0.0:
 		asked_home = 6.0
-		said = "The gas for the way back is on board. Press H again to go." + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
+		said = ("%s is ready to take you home. Press H again to go." % info["carrier"]["name"] if info.has("carrier") else "The gas for the way back is on board. Press H again to go.") + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
 		return
 	asked_home = 0.0
 	if host.sim.cross_to_new_world(int(info["at"])):
@@ -379,6 +398,7 @@ func _space() -> void:
 		var charted := float(world.get("charted", 0.0))
 		globe.lay_chart("%s/%.5f" % [world["address"], charted], host.sim.get_chart(int(info["at"])) if charted > 0.0 and globe.chart != "%s/%.5f" % [world["address"], charted] else PackedByteArray())
 	globe.show_world(sky, camera, left, fall, gaze if not falling() else gaze*0.4, maxi(0, int(info["site"])), float(sky.get("t_s", 0.0)))
+	globe.show_ship(info.get("carrier", {}), sky, float(info["left_s"])/float(world["way_s"]) if under_way() else -1.0, not falling(), float(sky.get("t_s", 0.0)))
 	camera.fov = 40.0
 	globe.ring.show_swarm(swarm, ring, choosing() and not bare, camera)
 	lamp.light_energy = 0.0
@@ -428,6 +448,9 @@ func _ground(delta: float) -> void:
 		land.house.follow(info["colony"], on_ground() and loud() and not bare, delta)
 		if not land.house.grown:      # they speak in light, and so the lamp answers them
 			lamp.light_energy += 7.0*land.house.flash
+	elif land.house != null and info.has("kin"):
+		land.house.follow(info["kin"], on_ground() and loud() and not bare, delta)
+		lamp.light_energy += 7.0*land.house.flash*(1.0 if info["kin"]["way"] == "light" or int(info["kin"]["greeted"]) == 0 else 0.0)
 
 var drift := 0.0
 var last_yaw := 0.0
@@ -446,7 +469,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world)
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world) + Kin.entries(info)
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:
@@ -501,6 +524,8 @@ func phase() -> String:
 		parts = ["ROVER", called().to_upper(), "%.0f °C" % float(sky.get("air_c", 0.0)), "LOOKING " + heading(), "%d OF %d NOTES" % [int(info["site_known"]), int(info["site_most"])]]
 	else:
 		parts = ["HIGH ORBIT", called().to_upper()]
+	if info.has("carrier") and not over_land():
+		parts.push_front("ABOARD " + String(info["carrier"]["name"]).to_upper())
 	if rate > 1.7:
 		parts.append("TIME × %.0f" % rate)
 	return " // ".join(parts)
@@ -521,6 +546,12 @@ func key_list() -> Array:
 			keys.append(["X", "dive"])
 		if info.get("colony", {}).get("talking", false) and not info["colony"]["answered"]:
 			keys.push_front(["K", "knock back" if info["colony"]["people"] == "veyrith" else "flash your lamp"])
+		var kin := Kin.of(info)
+		if not kin.is_empty() and kin["near"] and not kin["answered"]:
+			keys = keys.filter(func(q): return q[0] != "L")
+			for one in [["hum", "U", "hum"], ["light", "L", "flash"], ["knock", "K", "knock"]]:
+				if int(kin["greeted"]) == 0 or one[0] == kin["way"]:
+					keys.push_front([one[1], one[2]])
 		if not heat.here().is_empty() and heat.deep() and int(heat.world()["mills"]) < int(heat.world()["most"]):
 			keys.append(["B", "build a mill"])
 	elif falling():

@@ -12,6 +12,7 @@
 #include "everward/simulation/new_growth.hpp"
 #include "everward/simulation/new_sea.hpp"
 #include "everward/simulation/new_warmth.hpp"
+#include "everward/simulation/other_peoples.hpp"
 #include "everward/simulation/swarm.hpp"
 
 namespace everward::simulation {
@@ -74,7 +75,8 @@ struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState
 };
 // The house that stands at a place, if any: round our own sun only.
 inline const ColonyPlace* new_house(std::int64_t seed, int world, int site) {
-    const int who = new_sun_of(seed).ours ? colony_people(seed, world, site) : -1;
+    if (!new_sun_of(seed).ours) { const auto& k = kin_at(seed).at; return k.world == world && k.site == site ? &k : nullptr; }      // and round another sun those of its own people
+    const int who = colony_people(seed, world, site);
     return who < 0 ? nullptr : &colony_place(seed, static_cast<std::size_t>(who));
 }
 struct NewWorlds {
@@ -83,13 +85,14 @@ struct NewWorlds {
     std::string stage{"home"};           // home, out, there, back
     int at{-1};                          // which, while away
     double left_s{};
-    int aboard{};                        // landers, 0 or 1
+    int aboard{};                        // landers: one, or one for each place in the halls of a great ship
     int site{-1};                        // the one the player is at, or the lander goes to
     std::string lander{"none"};          // none, waiting (for the light), falling
     double fall_s{};
     double paid_own_kg{}, paid_dock_kg{};
     std::array<NewWorldState, new_world_count> worlds{};
     std::array<ColonyState, colony_count> colonies{};     // docs/LOST_COLONIES_MK1.md
+    KinState kin{};                                       // docs/OTHER_PEOPLES_MK1.md
     [[nodiscard]] bool home() const { return stage == "home"; }
     [[nodiscard]] bool there() const { return stage == "there"; }
     [[nodiscard]] bool any() const { return seed != 0; }
@@ -101,6 +104,7 @@ struct NewWorlds {
     [[nodiscard]] int green_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).green >= 9); return n; }
     [[nodiscard]] int living_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).swimmers >= sea_alive); return n; }
     [[nodiscard]] int people() const { return new_sun_of(seed).ours && there() && site >= 0 ? colony_people(seed, at, site) : -1; }      // whose house stands where the player is
+    [[nodiscard]] bool at_kin() const { if (!there() || site < 0 || new_sun_of(seed).ours) return false; const auto& k = kin_at(seed); return k.at.world == at && k.at.site == site; }      // are they somebody's own ruins that stand here?
     [[nodiscard]] int mills() const { int n = 0; for (const auto& w : worlds) n += w.mills(); return n; }
     [[nodiscard]] int thawed() const { int n = 0; for (const auto& w : worlds) n += int(w.warm.open); return n; }
     [[nodiscard]] int charted() const { int n = 0; for (const auto& w : worlds) n += int(w.chart.share() >= swarm_mapped); return n; }
@@ -116,19 +120,20 @@ inline NewPlace new_place_now(const NewWorlds& n, std::size_t i, std::size_t k) 
 }
 inline NewPlace new_place_now(const NewWorlds& n) { return new_place_now(n, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
 
-inline bool new_worlds_valid(const NewWorlds& n) {
+// slower: how much longer than the probe the ship takes that carries the player.
+inline bool new_worlds_valid(const NewWorlds& n, double slower = 1.0) {
     const auto within = [](double v, double most) { return std::isfinite(v) && v >= 0.0 && v <= most; };
     if (n.seed < 0 || n.found < 0 || n.found > new_worlds_most(n.seed) || (n.seed == 0 && (n.found > 0 || !n.home()))) return false;
     const bool away = n.stage == "out" || n.stage == "back";
     if (!away && !n.home() && !n.there()) return false;
     if (n.home() != (n.at == -1) || n.at < -1 || n.at >= n.found) return false;
     if (away != (n.left_s > 0.0) || !std::isfinite(n.left_s)) return false;
-    if (away && n.left_s > new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at)))) return false;
+    if (away && n.left_s > slower * new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at))) + 1e-9) return false;
     if (n.site < -1 || n.site >= static_cast<int>(new_site_count) || (!n.there() && n.site != -1)) return false;
     if (n.lander != "none" && n.lander != "waiting" && n.lander != "falling") return false;
     if (n.lander != "none" && (!n.there() || n.site < 0 || n.down())) return false;
     if (n.lander == "none" && n.site >= 0 && !n.down()) return false;
-    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > 1) return false;
+    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > static_cast<int>(new_site_count)) return false;
     if (!within(n.paid_own_kg, 1e6) || !within(n.paid_dock_kg, 1e6) || std::abs(n.paid_own_kg + n.paid_dock_kg - new_lander_iron_kg * n.landers()) > 1e-6) return false;
     for (std::size_t i = 0; i < n.worlds.size(); ++i) {
         const auto& w = n.worlds[i];
@@ -161,11 +166,16 @@ inline bool new_worlds_valid(const NewWorlds& n) {
         const auto& c = colony_place(n.seed, p);
         if (!n.worlds[static_cast<std::size_t>(c.world)].sites[static_cast<std::size_t>(c.site)].down || !colony_valid(n.colonies[p], c)) return false;
     }
+    if (n.kin.any()) {
+        if (new_sun_of(n.seed).ours || !kin_valid(n.kin)) return false;
+        const auto& k = kin_at(n.seed);
+        if (!k.any() || !n.worlds[static_cast<std::size_t>(k.at.world)].sites[static_cast<std::size_t>(k.at.site)].down) return false;
+    }
     return true;
 }
 
 // Where the player looks, as WorldEye has it. Not saved.
-struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; double sample_s{}; ColonyNow colony{}; };
+struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; double sample_s{}; ColonyNow colony{}; KinNow kin{}; };
 
 inline bool new_light(const NewWorldFacts& w, std::size_t site, double t_s) { const double up = new_sun(w, site, t_s).up; return up > 0.12 && up < 0.75; }
 inline double new_light_in_s(const NewWorldFacts& w, std::size_t site, double t_s) { for (double s = 0.0; s <= 1.2 * w.day_s; s += 4.0) if (new_light(w, site, t_s + s + world_fall_s)) return s; return 0.0; }
@@ -250,9 +260,9 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     if (w.lander == "waiting") { if (new_light(p.facts, static_cast<std::size_t>(w.site), t_s + world_fall_s)) { w.lander = "falling"; w.fall_s = world_fall_s; } return; }
     if (w.lander == "falling") { w.fall_s = std::max(0.0, w.fall_s - dt); if (w.fall_s <= 0.0) { w.lander = "none"; s.down = true; } return; }
     n.reading = n.target = -1;
-    if (!eye.on_ground) { n.colony = {}; s.rover.mps = 0.0; n.still_s = 0.0; return; }
+    if (!eye.on_ground) { n.colony = {}; n.kin = {}; s.rover.mps = 0.0; n.still_s = 0.0; return; }
     if (auto& d = s.sea.diver; d.in) {   // in the water the eye and the keys are the diver's, and the rover waits
-        n.colony = {}; s.rover.mps = 0.0;
+        n.colony = {}; n.kin = {}; s.rover.mps = 0.0;
         if (eye.forward != 0.0) n.stopped.clear();
         if (const char* why = sea_dive_v1(p, d, eye.forward, eye.turn, std::remainder(eye.yaw - d.yaw, 2.0 * world_detail::pi), eye.tip, eye.rise, eye.creep, dt)) n.stopped = why;
         n.still_s = d.mps == 0.0 && eye.rise == 0.0 ? n.still_s + dt : 0.0;
@@ -264,9 +274,11 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     }
     const int who = w.people();
     const ColonyPlace* const house = who < 0 ? nullptr : &colony_place(w.seed, static_cast<std::size_t>(who));
-    new_drive_v1(p, s, n, eye, dt, house ? &house->stems : nullptr);
+    const Kin* const kin = w.at_kin() ? &kin_at(w.seed) : nullptr;
+    new_drive_v1(p, s, n, eye, dt, house ? &house->stems : kin ? &kin->at.stems : nullptr);
     n.still_s = s.rover.mps == 0.0 ? n.still_s + dt : 0.0;
     if (house) colony_step_v1(*house, w.colonies[static_cast<std::size_t>(who)], n.colony, p.ground, s.rover, n.still_s, eye, dt);
+    if (kin) kin_step_v1(*kin, w.kin, n.kin, p.ground, s.rover, n.still_s, eye, dt);
     if (!eye.watching) return;
     n.target = new_target(p, s, eye);
     if (n.target >= 0) {

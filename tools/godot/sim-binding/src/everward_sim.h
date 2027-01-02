@@ -131,6 +131,7 @@ public:
     bool list_work(bool on);
     bool order_yards(const String& stone, bool copying);
     bool order_fins(const String& stone);
+    bool grow_lens();
     bool send_light(const String& job);
     bool fly_tug();
     bool steer_tug(int along, int across, int out);
@@ -220,7 +221,7 @@ public:
     Vector3 get_sky_hint(double radius) const;
     bool open_sky();
     bool mark_sky(Vector2 at);
-    bool cross_to_new_world(int64_t i);
+    bool cross_to_new_world(int64_t i, int64_t great = -1);
     bool go_to_new_site(int64_t site);
     bool hold_new_lander();
     bool leave_new_site();
@@ -243,6 +244,7 @@ public:
     bool dive(bool in);
     bool scan_new_site(int64_t world, int64_t site, double share);
     bool tap_at_colony();
+    godot::String call_kin(int64_t way);
     void set_new_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;

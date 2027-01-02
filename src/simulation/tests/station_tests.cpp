@@ -106,6 +106,16 @@ int main() {
     assert(cool.yards.back().mirrors_in_s() < 4.0 * 3600.0);
     run_to(cool, [](const auto& y) { return y.done(); });
     assert(cool.share() > 1e-2 && cool.marks() == 5 && cool.yards.back().fins_kg < 0.002 * stone_metal_kg(sun_stones[8]));
+    // Star Beam Mk I: mirrors become a lens. What they once caught still counts for the marks, and for the seeds that left.
+    { StarSwarm few; few.seed = true; seed_send(few, 0); assert(lens_blocker(few) == "It takes more mirrors from one stone" && !lens_begin(few)); }
+    { StarSwarm beam = cool; const double caught = beam.share();
+      for (int n = 1; n <= lens_most; ++n) {
+          assert(lens_begin(beam) && !lens_begin(beam) && swarm_valid(beam));
+          for (int i = 0; i < 1801; ++i) swarm_step_v1(beam, 1.0);
+          assert(beam.lens == n && beam.lens_s == 0.0 && swarm_valid(beam));
+      }
+      assert(!lens_begin(beam) && beam.share() < caught && std::abs(beam.made_share() - caught) < 1e-12 && beam.marks() == 5 && lens_wide_m(4) == 64e6);
+      StarSwarm bad = beam; bad.lens = 3; assert(!swarm_valid(bad)); bad = beam; bad.lens = 5; assert(!swarm_valid(bad)); bad = beam; bad.yards.back().lens_kg = 0.0; assert(!swarm_valid(bad)); }
     { StarSwarm bad = cool; bad.yards.back().fins_kg *= 400.0; assert(!swarm_valid(bad)); bad = cool; bad.yards[0].fins_kg = 1.0; assert(!swarm_valid(bad)); }
     g.station.modules = {4, 4}; for (int i = 0; i < 3602; ++i) collectors_step_v1(g, e, 1e6, 1.0);
     assert(g.station.collectors >= 23 && works_valid(g));                                            // two spindles, twice as fast

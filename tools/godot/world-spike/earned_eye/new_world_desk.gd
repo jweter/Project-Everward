@@ -229,15 +229,29 @@ func _row(w: Dictionary) -> void:
 	_line(text, about + ".", Color(0.86, 0.88, 0.86))
 	if w.has("people"):
 		_line(text, "Your records name this world: there is a house on it, and it is awake." if w["people_woken"] else "%s names this world." % Colony.WORDS[w["people"]]["told"], Look.ICE)
+	if w.has("kin"):
+		_line(text, "Somebody lived here, and told you about it." if w["kin"] else "Something on it shines back too evenly. No rock does that.", Look.ICE)
 	var why := String(w["blocker"])
 	var iron := "" if int(info["aboard"]) > 0 else ", and %.0f kg of iron for a lander" % float(info["lander_iron_kg"])
 	_line(text, why + "." if why != "" else "%s on the way. %.0f kg of gas there and back%s." % [DockWorks.span(float(w["way_s"])), ceilf(float(w["need_gas_kg"])), iron], Look.AMBER if why != "" else Look.MUTED)
 	var go := _button(line, "Go there", go_to.bind(int(w["index"])))
 	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	go.disabled = why != ""
+	for g in w.get("great", []):
+		_aboard(text, w, g)
 
-func go_to(i: int) -> void:
-	if host.sim.cross_to_new_world(i):
+## The same way aboard a great ship: it needs none of your gas, and takes what stands in its halls.
+func _aboard(under: Node, w: Dictionary, g: Dictionary) -> void:
+	var why := String(g["blocker"])
+	var ships := int(g["ships"])
+	var button := _button(under, "Aboard %s" % g["name"], go_to.bind(int(w["index"]), int(g["ship"])))
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	button.disabled = why != ""
+	var load_ := "no gas of yours" + ("" if ships == 0 else ", with the ship in its halls" if ships == 1 else ", with the %d ships in its halls" % ships) + (" and up to %d landers" % int(g["landers"]) if int(g["landers"]) > 1 else "")
+	_line(under, why + "." if why != "" else "%s on the way, %s." % [DockWorks.span(float(g["way_s"])), load_], Look.AMBER if why != "" else Look.MUTED)
+
+func go_to(i: int, great := -1) -> void:
+	if host.sim.cross_to_new_world(i, great):
 		host.free_flight.let_go()
 		host.new_view.read_native()
 		close()

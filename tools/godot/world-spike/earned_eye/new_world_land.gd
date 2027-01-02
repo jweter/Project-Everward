@@ -8,6 +8,7 @@ const Sights := preload("res://earned_eye/new_world_sights.gd")
 const Growth := preload("res://earned_eye/new_growth_view.gd")
 const Brine := preload("res://earned_eye/new_sea_view.gd")
 const Colony := preload("res://earned_eye/lost_colony.gd")
+const Kin := preload("res://earned_eye/other_people.gd")
 const ROWS := 40             # of the picture of the land, at a time
 
 const Mill := preload("res://earned_eye/new_mill.gd")
@@ -67,6 +68,8 @@ func begin(native: Object, quality: String, here: Dictionary) -> void:
 		jobs.append(_life)
 	if native.get_new_worlds().has("colony"):
 		jobs.append(_house)
+	if native.get_new_worlds().has("kin"):
+		jobs.append(_kin)
 	if not native.get_sea_map().is_empty():
 		jobs.append(_depths)
 
@@ -304,6 +307,11 @@ func _stand() -> void:
 func _house() -> void:
 	house = Colony.new()
 	house.begin(sim.get_new_worlds()["colony"], func(at: Vector3): return sim.get_new_ground(PackedVector2Array([Vector2(at.x, at.z)]))[0], preset)
+	add_child(house)
+
+func _kin() -> void:
+	house = Kin.new()
+	house.begin_kin(sim.get_new_worlds()["kin"], looks, func(at: Vector3): return sim.get_new_ground(PackedVector2Array([Vector2(at.x, at.z)]))[0], preset)
 	add_child(house)
 
 func _sight(k: int) -> void:

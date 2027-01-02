@@ -4,10 +4,12 @@ extends "res://earned_eye/living_globe.gd"
 const New := preload("res://earned_eye/new_world_shaders.gd")
 const Looks := preload("res://earned_eye/new_world_looks.gd")
 const Ring := preload("res://earned_eye/swarm_ring.gd")
+const GreatShip := preload("res://earned_eye/new_world_ship.gd")
 
 var world: Dictionary
 var looks: Dictionary
 var ring := Ring.new()                   # of the swarm (docs/SWARM_MK1.md)
+var ship := GreatShip.new()              # the one the player travels in (docs/GREAT_SHIPS_MK1.md)
 var chart := ""                          # the map that is on the globe
 
 func begin(quality: String) -> void:
@@ -22,6 +24,7 @@ func begin(quality: String) -> void:
 	space.set_shader_parameter("noise", lumps)
 	environment.sky.sky_material = space
 	add_child(ring)
+	add_child(ship)
 
 ## The map a swarm has drawn lies over the ground, 48 squares round and 24 from end to end.
 func lay_chart(which: String, cells: PackedByteArray) -> void:
@@ -102,3 +105,7 @@ func show_world(sky: Dictionary, eye: Camera3D, away: float, fall: float, sway: 
 	eye.far = 6000.0
 	eye.look_at_from_position(at, look, Vector3.UP)
 	eye.rotate_object_local(Vector3.FORWARD, deg_to_rad(float(world.get("tilt_deg", 0.0)))*0.6*(1.0 - smoothstep(0.0, 0.3, fall)))
+
+func show_ship(carrier: Dictionary, sky: Dictionary, left: float, shown: bool, t: float) -> void:
+	var c: Vector3 = (looks["land_a"] as Vector3).lerp(looks["low"], 0.5*float(looks["thick"]))
+	ship.follow(carrier, camera, spot(float(sky.get("sun_lat", 0.0)), 0.0), Color(c.x, c.y, c.z), left, shown, t)

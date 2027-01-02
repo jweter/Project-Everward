@@ -20,6 +20,18 @@ One ship of each form can be built, one after the other.
 
 **Into a hall.** Every hangar section has a hall right through it, 130 m long, 100 m wide and 60 m high, with a rim of light round both mouths. The nearest mouth is marked with its distance. Slow inside (1.5 m/s or less), **L** lets the arms of the hall take hold: they come up out of the floor, close on the ship, and the tanks fill. A push or a turn opens them again. L once more leaves the ship there, and it can be flown from there later.
 
+## Travelling aboard
+
+Once the arms of a hall have held one of your ships, the great ship can take you to the worlds you found round your own sun.
+
+- The chart of worlds gets a button for it under each world: **Aboard**, with its name, the time, and what comes along.
+- The probe rides in a hall, and so does every ship of yours that stands in one. A ship that floats close to the hull has to come in or go home first.
+- It uses none of your gas. Its engines decide the time: with two it takes half as long again as the probe, with four a quarter less, and never less than half.
+- There is a lander for the probe and one for each ship in the halls, as long as there is iron, and a place without a rover. Each costs 180 kg, as before.
+- The player looks out from a mast on its hull, on the way and in orbit. Half the way it gains speed; then the whole ship turns round, and brakes.
+- While it is away, its gardens, foundries and guards help nobody at home. That comes back with it.
+- It goes only to worlds of our own sun. Other suns need the [star sail](OTHER_STARS_MK1.md).
+
 ## What decides
 
 | Section | Power | Heat | At home |
@@ -51,6 +63,7 @@ The heart gives 4 of power and sheds 3 of heat. The order matters too: early fou
 - `great_visit.hpp` holds the flying there. A great ship carries the signal 1900 m from its heart, and up to 3000 m before the tug takes over. Its place and turn are numbers there, and `free_flight.gd` has the same ones.
 - Its hull is solid: the middle line of every section with one thickness, and for the facets the closed body. A hall is a floor, a roof and two walls that stand on it; `great_hull.gd` draws it from the same sizes. Fins, towers and terraces that stand out further can be flown through.
 - `visited` is an added mark in the save for a great ship that one of the player's ships has been beside, and `landed` for one whose arms have held a ship. Which ships are in a hall follows from where they are, and is not saved. Nor is the hold of the arms on a ship that is being flown: in a loaded game it lies still there.
+- `away` in the save says which great ship carries the player, and is there only on a voyage; `sailed` marks one that has arrived somewhere. A save is refused when it is away and the player at home or at another sun, when nobody set foot in it before, or when the way left is longer than its engines need. An older save on a voyage has neither, and means the probe.
 
 ## Pictures in the game
 
@@ -58,11 +71,11 @@ The heart gives 4 of power and sheds 3 of heat. The order matters too: early fou
 
 ## Tests
 
-`great_ship_tests.cpp` (rules), `check_great_ship` in `station_check.hpp`, part of the docking smoke test (orders, saving at every step, eleven forged saves) and `test_great_ship.gd`, which plays it through the screen's buttons from `star_save.json`. For the flying: `great_visit_tests.cpp` (signal, hull, gas, a knock, the halls) and `test_great_visit.gd` from `visit_save.json`, with the player's own keys.
+`great_ship_tests.cpp` (rules), `check_great_ship` in `station_check.hpp`, part of the docking smoke test (orders, saving at every step, eleven forged saves) and `test_great_ship.gd`, which plays it through the screen's buttons from `star_save.json`. For the flying: `great_visit_tests.cpp` (signal, hull, gas, a knock, the halls) and `test_great_visit.gd` from `visit_save.json`, with the player's own keys. For the voyage: `test_great_voyage.gd`, out to a world with a ship in a hall, two landers, and home, with saves on the way; four more forged saves.
 
 ## Next slices (proposed)
 
-1. Move in: the player looks out of the great ship itself.
-2. What it does out there: go to other worlds of the sky search with the ships in its halls on board.
+1. Fly the ships from its halls at the other world too, and let them carry something down.
+2. To other suns, pushed by light. Then the sail and the beams decide, not the engines.
 3. The next classes, Leviathan to Titan. Each is a frame of its own whose sections are as large as this ship. New obstacles come with the size: self-gravity, heat that cannot get out, and a mind that is spread over light-seconds.
 4. More forms from the "Titan Evolution" sheet: water spheres in a frame, arcs, and nested rings round a core.

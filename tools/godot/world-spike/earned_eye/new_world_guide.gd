@@ -2,6 +2,7 @@ extends "res://earned_eye/living_guide.gd"
 ## What to do next on a world made by rules (docs/NEW_WORLDS_MK1.md): one step, with where and why.
 const New := preload("res://earned_eye/new_world_notes.gd")
 const Colony := preload("res://earned_eye/lost_colony_words.gd")
+const Kin := preload("res://earned_eye/other_people_words.gd")
 const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "vent", "glass"]
 
 ## Time was let go on the ground: it stops when the sun comes up.
@@ -60,6 +61,9 @@ func unseen() -> int:
 func line() -> String:
 	var info: Dictionary = v.info
 	if v.under_way():
+		if info.has("carrier"):
+			var left := float(info["left_s"])/float(v.world["way_s"])
+			return "%s gains speed. Half the way it pushes, half the way it brakes." % info["carrier"]["name"] if left > 0.54 else "The whole ship turns round, to brake." if left > 0.46 else "It brakes, with its engines ahead."
 		return "The engine is off. There is nothing to do but watch."
 	if v.falling():
 		var left := float(info["fall_s"])
@@ -72,7 +76,7 @@ func line() -> String:
 		return "Time goes by. It stops when the sun is up%s." % (", or when something else can be sown" if (v.tide if v.diving() else v.grow).here().get("sown", false) else "")
 	if String(info["stopped"]) != "":
 		return String(info["stopped"])
-	var strange := Colony.line(info)
+	var strange := Colony.line(info) + Kin.line(info)
 	if strange != "":
 		return strange
 	if String(info["reading"]) != "":
@@ -135,8 +139,10 @@ func next() -> Array:
 		var what := String(New.KINDS[world["kind"]][1])
 		if world.has("people") and not world["people_woken"] and String(world["sites"][int(world["people_site"])]["blocker"]) == "":
 			return ["%s knows this world. What it means lies near place %d." % [Colony.WORDS[world["people"]]["told"], int(world["people_site"]) + 1], "press %d to go there" % (int(world["people_site"]) + 1)]
+		if world.has("kin_site") and not world["kin"] and String(world["sites"][int(world["kin_site"])]["blocker"]) == "":
+			return ["Near place %d something stands in straight lines. Neither wind nor water draws those." % (int(world["kin_site"]) + 1), "press %d to go there" % (int(world["kin_site"]) + 1)]
 		if int(info["aboard"]) > 0:
-			return [what + " Your lander can go down to one of three places.", "press 1, 2 or 3 to choose where"]
+			return [what + (" Your lander can go down to one of three places." if int(info["aboard"]) == 1 else " There are %d landers in the halls, one for each place." % int(info["aboard"])), "press 1, 2 or 3 to choose where"]
 		for k in range(3):
 			if world["sites"][k]["down"] and int(world["sites"][k]["known"]) < int(world["sites"][k]["most"]):
 				return ["Your rover stands at place %d and waits. You have %d of %d notes from there." % [k + 1, int(world["sites"][k]["known"]), int(world["sites"][k]["most"])], "press %d to look through its eye" % (k + 1)]
@@ -153,7 +159,7 @@ func next() -> Array:
 	var readings: Dictionary = info["readings"]
 	if float(readings["air"]) < 1.0 or float(readings["ground"]) < 1.0:
 		return ["You are the first to stand here. Begin with what is all round you.", "hold still for a moment"]
-	var strange := Colony.next(self)
+	var strange := Colony.next(self) + Kin.next(self)
 	if not strange.is_empty():
 		return strange
 	if String(world["name"]) == "" and int(info["site_known"]) >= 3:

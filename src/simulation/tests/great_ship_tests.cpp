@@ -43,6 +43,14 @@ int main() {
     assert(great_ask(y, 0, 4) && !great_set_out(y, "Atlas") && great_drop(y, 0) && !great_set_out(y, "") && great_set_out(y, "Atlas") && !great_ask(y, 0, 4));
     great_step_v1(y, rich, 4000.0); assert(y.ships[0].home() && great_valid(y));
     for (int j = 0; j < 3; ++j) assert(y.gain(j) <= y.gain_most());
+    // One that is away with the player helps nobody at home, and only one with a hall they stood in can go.
+    {   auto out = y; auto& big = out.ships[0]; out.away = 0; assert(!great_valid(out)); out.away = 1; assert(!great_valid(out)); out.away = -1;
+        big.sailed = true; assert(!great_valid(out)); *std::find(big.built.begin(), big.built.end(), 4) = great_hangar;      // in the place of a garden
+         big.visited = big.landed = true;
+        out.away = 0; assert(great_valid(out));
+        for (int j = 0; j < 3; ++j) assert(out.gain(j) == 0.0);
+        GreatShip two, four; for (int i = 0; i < 4; ++i) { four.built[static_cast<std::size_t>(i)] = great_engine; if (i < 2) two.built[static_cast<std::size_t>(i)] = great_engine; }
+        assert(great_slower(two) == 1.5 && great_slower(four) == 0.75); four.built.fill(great_engine); assert(great_slower(four) == 0.5); }
     // Every kind asked for everywhere: too little power, too much heat, no engine.
     GreatYard bad; bad.heart = true; assert(heart_send(bad, 2)); for (int i = 0; i < 12; ++i) assert(great_ask(bad, i, 6));
     steps(bad, rich, 0); assert(great_faults(bad.ships[0]).size() == 3 && bad.gain(0) == 12 * 2 * great_gain);

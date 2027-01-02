@@ -45,11 +45,14 @@ func next() -> Array:
 	if v.worlds.is_empty():
 		return ["You are beside another sun. Nobody has looked yet what goes round it.", "press J, and search its sky"]
 	var i := ready()
+	for w in v.worlds:
+		if w.has("kin") and not w["kin"] and String(w["blocker"]) == "":
+			return ["Something on %s shines back too evenly. No rock does that." % v.WorldNotes.called(w), "press J, and go there"]
 	if i >= 0:
 		return ["You saw %s as a dip in the light, from light years away. Now it is near enough to go to." % v.WorldNotes.called(v.worlds[i]) if i < int(v.info["dips_here"]) else "%s is waiting, and nobody has ever been there." % v.WorldNotes.called(v.worlds[i]), "press J, and go there"]
 	for w in v.worlds:
 		if int(w["visits"]) == 0:
 			return ["%s waits for you. %s. The stone beside you gives ice and iron." % [v.WorldNotes.called(w), String(w["blocker"])], "press T to let time pass"]
 	if int(v.around["found"]) < int(v.around["most"]):
-		return ["You have been to every world you know of here. There are others.", "press J, and search the sky"]
+		return ["You have been to every world you know of here. There are others%s." % (", and from one of them comes a light that is too even for a rock" if v.around.get("kin_hidden", false) else ""), "press J, and search the sky"]
 	return ["You know every world of this sun. There are more stars than anybody can count.", "press K, and choose another star"]

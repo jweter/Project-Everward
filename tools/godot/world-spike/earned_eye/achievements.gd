@@ -52,7 +52,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "star-beam", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "great-voyage", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "star-people", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -200,6 +200,9 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "star-yard", yards, many("Star yard", yards), "It makes another like itself. Then there are two.")
 	var reached := int(far.get("reached", 0))
 	add(out, "starlight", reached, STARLIGHT[clampi(reached - 1, 0, 4)][0], STARLIGHT[clampi(reached - 1, 0, 4)][1], "", "Light caught", SwarmDesk.part(float(far.get("share", 0.0))))
+	var lens: Dictionary = far.get("lens", {})
+	var rings := int(lens.get("rings", 0))
+	add(out, "star-beam", rings, "A beam for your sail" if rings < 2 else "A lens %s wide" % SwarmDesk.wide(float(lens["wide_m"])), "Light from home goes with you now, far out between the stars.", "", "Sail speed", "%.0f%% of light" % (100.0*float(lens.get("share", 0.01))))
 	# Ships built near the sun (docs/GREAT_SHIPS_MK1.md).
 	var ships: Array = light.get("great", {}).get("ships", [])
 	var stand: int = ships.reduce(func(n, s): return n + int(s["done"]), 0)
@@ -210,6 +213,8 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "great-visit", seen.size(), "Beside %s" % ("a great ship" if seen.is_empty() else String(seen[-1]["name"])), "You flew there in a ship you drew. Its halls have gas for you.")
 	var held := ships.filter(func(s): return s.get("landed", false))
 	add(out, "great-hall", held.size(), "In the halls of %s" % ("a great ship" if held.is_empty() else String(held[-1]["name"])), "Its arms hold your ship, and its hoses fill the tanks.")
+	var sailed := ships.filter(func(s): return s.get("sailed", false))
+	add(out, "great-voyage", sailed.size(), "A voyage aboard %s" % ("a great ship" if sailed.is_empty() else String(sailed[-1]["name"])), "It brought you, and everything in its halls, to another world.")
 	add(out, "great-ship", whole.size(), "A great ship" if whole.is_empty() else String(whole[-1]["name"]), "1.2 km across, and it came when you called. Look up.")
 	for p in center.get("programs", []):
 		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])
@@ -246,6 +251,11 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "star-sail", 1 if petals > 0 and petals >= int(beyond.get("sail_parts", 0)) else 0, "A sail for the stars", "No gas could ever take you there. Light can.")
 	var been := int(beyond.get("been", 0))
 	add(out, "first-star", been, "Another sun" if been < 2 else "%d other suns" % been, "You have crossed the dark between the stars. Nobody saw you come.")
+	var kins := int(others.get("kins", 0))
+	add(out, "star-house", int(others.get("kins_seen", 0)), "Somebody lived here too", "Under another sun, and nothing like you.", "head")
+	add(out, "star-people", kins, "They told you" if kins < 2 else "%d peoples told you" % kins, "You greeted them in their own way, and counted as they did.", "core")
+	var right := int(others.get("kins_right", 0))
+	add(out, "read-right", right, "Read at first sight" if right < 2 else "%d read at first sight" % right, "You knew how they spoke before you heard them.", "head")
 	var notes: Dictionary = world.get("notes", {})
 	for kind in notes:
 		var q: Dictionary = notes[kind]

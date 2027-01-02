@@ -42,6 +42,12 @@ var fins: Button
 var advice: Label
 var let_go: Button
 var leave: Button
+var beam_card: VBoxContainer     # the lens that pushes a star sail (docs/STAR_BEAM_MK1.md)
+var lens_pic: Lens
+var lens_line: Label
+var lens_cost: Label
+var lens_make: Button
+var beam: Button
 var ships: Button                # what so much light is for (docs/GREAT_SHIPS_MK1.md)
 var told: Label
 var far: Dictionary = {}
@@ -140,6 +146,15 @@ func mount(eye: Node) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fins = _button(column, "", grow_fins)
 	advice = _label(column, "", "")
+	beam_card = VBoxContainer.new()
+	beam_card.add_theme_constant_override("separation", 8)
+	column.add_child(beam_card)
+	lens_pic = Lens.new()
+	lens_pic.custom_minimum_size = Vector2(0, 120)
+	beam_card.add_child(lens_pic)
+	lens_line = _label(beam_card, "", "")
+	lens_cost = _label(beam_card, "", "MutedLabel")
+	lens_make = _button(beam_card, "", grow_lens)
 	let_go = _button(column, "", pass_time)
 	var room := Control.new()
 	room.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -150,6 +165,7 @@ func mount(eye: Node) -> void:
 	last.add_theme_constant_override("separation", 8)
 	column.add_child(last)
 	leave = _button(last, "Back [Esc]", close)
+	beam = _button(last, "Sail beam", show_beam)
 	ships = _button(last, "Great ships", func(): host.great_desk.open())
 	hide()
 
@@ -220,6 +236,35 @@ func order(copying: bool) -> void:
 	host.sim.order_yards(String(far["stones"][chosen]["id"]), copying)
 	refresh()
 
+## The card of your station: a lens of mirrors, and what it does for a sail.
+func show_beam() -> void:
+	chosen = -1
+	view.chosen = -1
+	refresh()
+	(lens_make if lens_make.visible and not lens_make.disabled else leave).grab_focus()
+
+func grow_lens() -> void:
+	if host.sim.grow_lens():
+		let_go.show()
+		let_go.grab_focus()
+	refresh()
+
+func _beam(l: Dictionary) -> void:
+	var rings := int(l["rings"])
+	var left := float(l["left_s"])
+	var full: bool = rings >= int(l["most"])
+	name_line.text = "A beam for your star sail"
+	lens_pic.read(rings, 1.0 - left/float(l["make_s"]) if left > 0.0 else 0.0)
+	lens_line.text = "Sunlight spreads, and far out it is too thin to push. A lens of mirrors holds it together." if rings == 0 else \
+		"Your lens is %s wide. To and from your sun, the sail makes %.0f%% of the speed of light, and reaches stars %.0f light years away." % [wide(float(l["wide_m"])), 100.0*float(l["share"]), float(l["reach_ly"])]
+	var why := String(l["blocker"])
+	lens_cost.visible = not full
+	lens_cost.text = "%s: the sail makes %.0f%% of the speed of light, and reaches %.0f light years." % ["With it" if rings == 0 else "%s wide" % wide(float(l["next_m"])), 100.0*float(l["next_share"]), float(l["next_reach_ly"])]
+	lens_make.visible = not full
+	lens_make.disabled = why != ""
+	lens_make.text = "The mirrors gather: %s left" % span(left) if left > 0.0 else "Gather mirrors for it: %s of your light, %s" % [_percent(float(l["costs"])).replace("almost nothing", "a tiny part"), span(float(l["make_s"]))] if why == "" else \
+		"One stone has %s of the mirrors it takes" % _percent(float(l["mirrors_have"])) if why.begins_with("It takes more mirrors") else why
+
 ## Fins first; then the yards go on with what they did (docs/STAR_HEAT_MK1.md).
 func grow_fins() -> void:
 	if host.sim.order_fins(String(far["stones"][chosen]["id"])):
@@ -264,7 +309,7 @@ static func span(s: float) -> String:
 	return "%.0f s" % ceilf(s) if s < 90.0 else "%.0f min" % ceilf(s/60.0) if s < 5400.0 else "%.1f h" % (s/3600.0) if s < 172800.0 else big(s/86400.0) + " days"
 
 static func wide(m: float) -> String:
-	return "%.0f m" % m if m < 1000.0 else ("%.1f km" % (m/1000.0)).replace(".0 km", " km")
+	return "%.0f m" % m if m < 1000.0 else big(m/1000.0) + " km" if m >= 1e6 else ("%.1f km" % (m/1000.0)).replace(".0 km", " km")
 
 func refresh() -> void:
 	far = swarm()
@@ -290,11 +335,20 @@ func refresh() -> void:
 	make.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	make.disabled = why != ""
 	wait_seed.visible = make.visible and host.center_desk.only_waiting(why)
-	_stone(far["stones"][chosen])
-	var work: bool = making or far["stones"].any(func(s): return s["sent"] and not s["done"])
+	for part in [about, facts, send, pips, ore, ore_line, orders, fins, advice]:
+		part.visible = false
+	beam_card.visible = chosen < 0
+	if chosen < 0:
+		_beam(far["lens"])
+	else:
+		about.visible = true
+		_stone(far["stones"][chosen])
+	var work: bool = making or float(far["lens"]["left_s"]) > 0.0 or far["stones"].any(func(s): return s["sent"] and not s["done"])
 	let_go.visible = work or watching()
 	let_go.text = "Stop: normal time" if watching() else "Let time pass"
 	told.visible = told.text != ""
+	beam.visible = float(far["share"]) > 0.0 or int(far["lens"]["rings"]) > 0
+	beam.disabled = chosen < 0
 	ships.visible = host.great_desk != null and bool(host.great_desk.great().get("open", false))
 
 func _stone(s: Dictionary) -> void:
@@ -381,8 +435,8 @@ class Over extends Control:
 	var last := Vector2.ZERO
 	var hover := -1
 	func _at(p: Vector2) -> int:
-		var best := -1
-		var most := 42.0
+		var best := -2 if desk.beam.visible and desk.view.seen(-1).distance_to(p) < 24.0 else -1
+		var most := 42.0 if best == -1 else 12.0
 		for i in range(desk.view.stones.size()):
 			var d: float = desk.view.seen(i).distance_to(p)
 			if d < most:
@@ -394,12 +448,14 @@ class Over extends Control:
 			if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 				desk.view.yaw += event.relative.x*0.004
 			hover = _at(event.position)
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hover >= 0 else Control.CURSOR_ARROW
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hover != -1 else Control.CURSOR_ARROW
 		elif event is InputEventMouseButton and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				var hit := _at(event.position)
 				if hit >= 0:
 					desk.choose(hit)
+				elif hit == -2:
+					desk.show_beam()
 			elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 				desk.view.near = clampf(desk.view.near*(0.92 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08), 0.45, 1.2)
 	func _draw() -> void:
@@ -420,6 +476,31 @@ class Over extends Control:
 				draw_arc(at, 20.0, -PI/2, -PI/2 + TAU*float(s["way_share"]), 32, Look.AMBER, 2.5, true)
 			draw_string_outline(font, at + Vector2(20, 5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.7))
 			draw_string(font, at + Vector2(20, 5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+
+## The lens from the front, ring by ring, and a small sail that rides on its light.
+class Lens extends Control:
+	var rings := 0
+	var growing := 0.0
+	func read(n: int, next: float) -> void:
+		if n != rings or next != growing:
+			rings = n
+			growing = next
+			queue_redraw()
+	func _draw() -> void:
+		var at := Vector2(64, size.y*0.5)
+		var gold := Color(1.0, 0.84, 0.46)
+		var sail := Vector2(size.x - 46.0, size.y*0.5)
+		if rings > 0:
+			var half := 5.0 + 9.0*rings
+			draw_colored_polygon(PackedVector2Array([at - Vector2(0, half), sail - Vector2(0, 20), sail + Vector2(0, 20), at + Vector2(0, half)]), Color(gold, 0.10 + 0.05*rings))
+		for i in range(4):
+			var r := 13.0 + 13.0*i
+			draw_arc(at, r, 0, TAU, 64, Color(gold, 0.95) if i < rings else Color(Look.MUTED, 0.35), 7.0 if i < rings else 1.2, true)
+			if i == rings and growing > 0.0:
+				draw_arc(at, r, -PI/2, -PI/2 + TAU*growing, 64, Color(gold, 0.6), 7.0, true)
+		for i in range(6):
+			var a := TAU*i/6.0
+			draw_colored_polygon(PackedVector2Array([sail + Vector2.from_angle(a)*5.0, sail + Vector2.from_angle(a - 0.42)*30.0, sail + Vector2.from_angle(a + 0.42)*30.0]), Color(0.72, 0.84, 0.90, 0.9) if rings > 0 else Color(Look.MUTED, 0.45))
 
 ## One pip for each doubling there is room for.
 class Doublings extends Control:

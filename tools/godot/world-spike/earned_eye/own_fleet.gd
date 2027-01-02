@@ -409,7 +409,7 @@ func key(sim: Object, code: int) -> bool:
 			read(sim)
 		KEY_L when sim.hold_own_ship():
 			read(sim)
-			say("The arms take hold. %.0f kg of gas aboard" % float(mine()["gas_kg"]))
+			say("The arms take hold. %.0f kg of gas aboard. From now on %s can take you to other worlds" % [float(mine()["gas_kg"]), mine()["hall"]])
 		KEY_L, KEY_BACKSPACE:
 			sim.let_go_own_ship()
 			read(sim)
