@@ -115,6 +115,7 @@ var voyaging := false     # the whole probe is on its way (docs/VOYAGE_MK1.md)
 var listening := false    # those who left may write (docs/FAR_FAMILY_MK1.md)
 var heard := 0
 var relief := false       # it waits for gas from the dock
+var yarding := ""         # what the shipyard works towards (docs/SHIPYARD_MK1.md)
 var short := false        # of gas or iron for the living world (docs/LIVING_WORLD_MK1.md)
 ## Until there is enough for a level of the control center, or for a step of one of its programs.
 func start_for(what: String) -> bool:
@@ -155,6 +156,7 @@ func start() -> bool:
 		asked = ""
 		listing = false
 		wanting = ""
+		yarding = ""
 		var way: Dictionary = host.sim.get_voyage() if host.sim.has_method("get_voyage") else {}
 		voyaging = way.get("under_way", false)
 		relief = float(way.get("relief_s", 0.0)) > 0.0
@@ -180,6 +182,7 @@ func start() -> bool:
 			freighting = works["freighters"].any(func(f): return int(f["bound"]) >= 0 or f["leg"] != "home")
 			var child: Dictionary = host.sim.get_successor() if host.sim.has_method("get_successor") else {}
 			growing = child.get("begun", false) and not child["whole"]
+			yarding = _yard_order()
 			child_name = String(child.get("name", ""))
 			host.sim.keep_station(true)
 		welding = float(hauler.get("weld_share", 0.0)) > 0.0 and not hauler.get("welded", false)
@@ -231,6 +234,11 @@ func stop(why: String) -> void:
 	restore()
 	host.last_command = why
 
+## What is paid for, and then what is ordered after it.
+func _yard_order() -> String:
+	var yard: Dictionary = host.sim.get_yard() if host.sim.has_method("get_yard") else {}
+	return "" if yard.is_empty() else String(yard["making"]) if String(yard["making"]) != "" else String(yard["next"])
+
 func _short_of_world() -> bool:
 	var it: Dictionary = host.sim.get_living_world() if host.sim.has_method("get_living_world") else {}
 	var why := String(it.get("blocker", ""))
@@ -250,6 +258,8 @@ func _sight_in_s() -> float:
 func top_rate() -> float:
 	if voyaging or relief:
 		return HAUL_RATE
+	if yarding != "" and not digging and making == "" and wanting == "":
+		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))
 	if listing or short or making == "center":
 		return HAUL_RATE
 	if listening and asked == "" and not (digging or building or growing or making != "" or wanting != ""):
@@ -304,6 +314,8 @@ func step(delta: float) -> bool:
 		stop("There is enough on board to go to the living world.")
 	elif welding and bool(host.sim.get_hauler().get("welded", false)):
 		stop("The break is welded.")
+	elif yarding != "" and _yard_order() != yarding:
+		stop("%s is at work on the gantry." % "The builder bot" if yarding == "bot" else "%s: done. The ship has one part more." % host.free_flight.Shipyard.WORDS[yarding])
 	elif asked != "" and not _still_short(asked):
 		stop("There is enough for it: K opens the control center.")
 	elif studying != "" and String(host.sim.get_works()["center"]["study"]) != studying:
@@ -314,7 +326,7 @@ func step(delta: float) -> bool:
 		stop("A letter has come in.")
 	elif listening and not host.free_flight.news_coming():
 		stop("Everything they sent is here.")
-	elif listing and not growing:
+	elif listing and not growing and yarding == "":
 		var works: Dictionary = host.sim.get_works()
 		if String(works["factory"]["missing"]) == "" and String(works["making"]) == "":
 			stop("Everything on the factory's list is there.")
@@ -323,7 +335,7 @@ func step(delta: float) -> bool:
 			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "center":"The control center is ready: K.", "factory":"The factory hall stands. Write its list on the Workers screen.", "silo":"The store room is made.", "ear":"The dish stands, and your dock can hear them."}[making])
 	elif growing and bool(host.sim.get_successor()["whole"]):
 		stop("%s is whole." % child_name)
-	elif freighting and not growing and not listening and _loads(host.sim.get_works()) > loads_home:
+	elif freighting and not growing and not listening and yarding == "" and _loads(host.sim.get_works()) > loads_home:
 		stop("A freighter is back with its load.")
 	elif wanting != "" and _no_longer_wanting():
 		stop("There is enough for "+host.free_flight.DockWorks.MADE.get(wanting,child_name)+".")

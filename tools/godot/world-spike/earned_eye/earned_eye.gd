@@ -12,6 +12,7 @@ const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
 const FamilyDesk = preload("res://earned_eye/family_desk.gd")
+const YardDesk = preload("res://earned_eye/yard_desk.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
@@ -55,6 +56,7 @@ const MOMENT_S := 0.017
 var saved_graphics := ""
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
+var yard_desk: CanvasLayer
 var living_view: Node
 var family_desk: CanvasLayer
 var letters_heard:=-1           # -1: not looked at yet
@@ -255,6 +257,7 @@ func sync_hull() -> void:
 		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
 		if not free_flight.works.is_empty() and sim.has_method("get_successor"):
 			free_flight.works["child"]=sim.get_successor()
+		free_flight.read_yard(sim)
 		free_flight.family=sim.get_family() if free_flight.works.get("engine",false) and sim.has_method("get_family") else {}
 		departing["family"]=free_flight.family.get("children",[]).size()
 		var heard:=int(free_flight.family.get("heard",0))
@@ -336,6 +339,8 @@ func sync_hull() -> void:
 				camera.global_transform=free_flight.center_eye()
 			if free_flight.rock_view():
 				camera.global_transform=free_flight.rock_eye()
+			if free_flight.yard_view():
+				camera.global_transform=free_flight.yard_eye()
 			if free_flight.foot_view():
 				camera.global_transform=free_flight.foot_eye()
 			if free_flight.far_view():
@@ -538,6 +543,19 @@ func where_to() -> bool:
 		return false
 	free_flight.let_go()
 	voyage_desk.open()
+	return true
+
+## The heavy ship and the bot that builds it (docs/SHIPYARD_MK1.md).
+func open_yard() -> bool:
+	if free_flight==null or free_flight.yard.is_empty():
+		last_command="A yard for a great ship needs the factory hall first. It is on the Workers screen."
+		return false
+	if free_flight.away():
+		last_command="Your yard is at the dock, far from here."
+		return false
+	free_flight.let_go()
+	last_command=""
+	yard_desk.open()
 	return true
 
 func send_hauler(cargo: String, keep_going: bool = false) -> bool:
@@ -763,6 +781,9 @@ func _mount_terminal() -> void:
 		voyage_desk = VoyageDesk.new()
 		add_child(voyage_desk)
 		voyage_desk.mount(self)
+		yard_desk = YardDesk.new()
+		add_child(yard_desk)
+		yard_desk.mount(self)
 		living_view = LivingView.new()
 		add_child(living_view)
 		living_view.mount(self)
@@ -1915,6 +1936,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						free_flight.from_stern=not free_flight.from_stern
 				elif event.keycode==KEY_X and free_flight.sharp() and free_flight.own_view():
 					free_flight.closer=not free_flight.closer
+				elif event.keycode==KEY_X and free_flight.yard_view():
+					free_flight.next_yard_look()
+				elif event.keycode==KEY_Y and not free_flight.works.is_empty():
+					open_yard()
 				elif event.keycode==KEY_J:
 					where_to()
 				elif event.keycode==KEY_U and not free_flight.moored():
@@ -2214,7 +2239,7 @@ func _refresh() -> void:
 			free_flight.marks.queue_redraw()
 	if hud!=null:
 		if not flying_free.is_empty():
-			status_panel.visible=not terminal.menu.visible and not center_desk.visible and not free_flight.child_view() and not (at_world and living_view.bare)   # nothing of yours in its picture
+			status_panel.visible=not terminal.menu.visible and not free_flight.child_view() and not yard_desk.visible and not center_desk.visible and not (at_world and living_view.bare)   # nothing of yours in its picture
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
 		var key_list: Array=[]

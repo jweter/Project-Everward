@@ -1,0 +1,118 @@
+#pragma once
+// Shipyard Mk I (docs/SHIPYARD_MK1.md). Versioned gameplay balance (v1).
+//
+// Behind the dock a builder bot puts together a ship far larger than the probe, one module at a
+// time. The player says what comes next. Every module works for the dock from the day it is on.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace everward::simulation {
+inline constexpr double yard_bot_iron_kg = 260.0, yard_bot_heavy_kg = 36.0, yard_bot_s = 1800.0;
+enum YardPart : int { yard_bot = -2, yard_none = -1, yard_spine = 0, yard_hold, yard_port, yard_starboard, yard_cooler, yard_refinery, yard_bridge, yard_engine };
+// What a save calls this ship and its parts. The family name is a working name (docs/SHIPYARD_MK1.md).
+inline constexpr std::string_view yard_family = "extractor";
+inline constexpr int yard_design = 1;
+struct YardModule { std::string_view id; double iron_kg, heavy_kg, make_s; int needs; };
+inline constexpr std::size_t yard_modules = 8;
+inline constexpr std::array<YardModule, yard_modules> yard_plan{{
+    {"spine", 500.0, 36.0, 5400.0, yard_none},
+    {"hold", 450.0, 0.0, 3600.0, yard_spine},
+    {"port", 400.0, 72.0, 7200.0, yard_spine},
+    {"starboard", 400.0, 72.0, 7200.0, yard_spine},
+    {"cooler", 300.0, 48.0, 3600.0, yard_spine},
+    {"refinery", 450.0, 84.0, 7200.0, yard_cooler},         // what runs hot needs the radiators first
+    {"bridge", 300.0, 60.0, 5400.0, yard_spine},
+    {"engine", 600.0, 180.0, 10800.0, yard_cooler}}};
+inline constexpr double yard_drill_kgps = 0.5;              // rock, for each of the two long arms
+inline constexpr double yard_refined = 0.12;                // of all rock: iron that was thrown away before
+inline constexpr double yard_hold_gas_kg = 400.0, yard_hold_iron_kg = 600.0;
+
+struct Shipyard {
+    bool bot{};
+    std::array<bool, yard_modules> on{};
+    int next{yard_none};             // the player's order; it waits for its metal
+    int making{yard_none};           // paid for, and being built
+    double make_s{};
+    std::string name;                // what the player calls the ship
+    [[nodiscard]] bool has(int part) const { return part == yard_bot ? bot : part >= 0 && part < static_cast<int>(yard_modules) && on[static_cast<std::size_t>(part)]; }
+    [[nodiscard]] bool paid(int part) const { return has(part) || making == part; }
+    [[nodiscard]] bool plain() const { return !bot && next == yard_none && making == yard_none; }
+    [[nodiscard]] int count() const { return static_cast<int>(std::count(on.begin(), on.end(), true)); }
+    [[nodiscard]] bool whole() const { return count() == static_cast<int>(yard_modules); }
+    [[nodiscard]] int holds() const { return has(yard_hold) ? 1 : 0; }
+    [[nodiscard]] double drill_kgps() const { return yard_drill_kgps * (has(yard_port) + has(yard_starboard)); }
+    [[nodiscard]] double refined() const { return has(yard_refinery) ? yard_refined : 0.0; }
+    template <class F> [[nodiscard]] double sum(double of_bot, bool begun, F&& f) const {
+        double x = bot || (begun && making == yard_bot) ? of_bot : 0.0;
+        for (std::size_t i = 0; i < yard_modules; ++i) if (on[i] || (begun && making == static_cast<int>(i))) x += f(yard_plan[i]);
+        return x;
+    }
+    [[nodiscard]] double cost_iron_kg() const { return sum(yard_bot_iron_kg, true, [](const auto& m) { return m.iron_kg; }); }
+    [[nodiscard]] double cost_heavy_kg() const { return sum(yard_bot_heavy_kg, true, [](const auto& m) { return m.heavy_kg; }); }
+    // The least time all of it can have taken: what a save is held to.
+    [[nodiscard]] double least_s() const { return make_s + sum(yard_bot_s, false, [](const auto& m) { return m.make_s; }); }
+};
+inline double yard_iron_kg(int part) { return part == yard_bot ? yard_bot_iron_kg : part >= 0 ? yard_plan[static_cast<std::size_t>(part)].iron_kg : 0.0; }
+inline double yard_heavy_kg(int part) { return part == yard_bot ? yard_bot_heavy_kg : part >= 0 ? yard_plan[static_cast<std::size_t>(part)].heavy_kg : 0.0; }
+inline double yard_make_s(int part) { return part == yard_bot ? yard_bot_s : part >= 0 ? yard_plan[static_cast<std::size_t>(part)].make_s : 0.0; }
+inline std::string_view yard_id(int part) { return part == yard_bot ? "bot" : part >= 0 && part < static_cast<int>(yard_modules) ? yard_plan[static_cast<std::size_t>(part)].id : ""; }
+inline int yard_part(std::string_view id) {
+    if (id == "bot") return yard_bot;
+    for (std::size_t i = 0; i < yard_modules; ++i) if (yard_plan[i].id == id) return static_cast<int>(i);
+    return yard_none;
+}
+inline std::string_view yard_words(int part) {
+    constexpr std::array<std::string_view, yard_modules> words{{"the spine", "the cargo containers", "the port drill arm", "the starboard drill arm", "the radiators", "the refinery", "the bridge", "the engine"}};
+    return part == yard_bot ? "the builder bot" : part >= 0 && part < static_cast<int>(yard_modules) ? words[static_cast<std::size_t>(part)] : "nothing";
+}
+// Why this cannot be ordered, "" when it can. Metal is no reason: an order waits for it.
+inline std::string yard_blocker(const Shipyard& y, bool hall, int part) {
+    if (part != yard_bot && (part < 0 || part >= static_cast<int>(yard_modules))) return "There is no such module";
+    if (!hall) return "The yard needs the tools of the factory hall";
+    if (y.has(part)) return "That is built";
+    if (y.making == part) return "It is being built now";
+    if (part == yard_bot) return {};
+    if (!y.paid(yard_bot)) return "Build the builder bot first";
+    const int needs = yard_plan[static_cast<std::size_t>(part)].needs;
+    if (needs != yard_none && !y.paid(needs)) return "It needs " + std::string(yard_words(needs)) + " first";
+    return {};
+}
+inline bool yard_valid(const Shipyard& y, bool hall) {
+    const int most = static_cast<int>(yard_modules);
+    if (y.next < yard_bot || y.next >= most || y.making < yard_bot || y.making >= most || !std::isfinite(y.make_s) || y.make_s < 0.0) return false;
+    if (y.making == yard_none ? y.make_s != 0.0 : y.has(y.making) || y.make_s >= yard_make_s(y.making)) return false;
+    if (!hall && !y.plain()) return false;
+    if (!y.bot && (y.count() > 0 || y.making >= 0)) return false;
+    // On only after what it needs was on.
+    for (int i = 0; i < most; ++i) if (y.paid(i) && yard_plan[static_cast<std::size_t>(i)].needs != yard_none && !y.has(yard_plan[static_cast<std::size_t>(i)].needs)) return false;
+    return y.next == yard_none || yard_blocker(y, hall, y.next).empty();
+}
+// Takes an order, or calls it off. What is paid for is finished, whatever happens to the order.
+inline bool yard_order(Shipyard& y, bool hall, int part) {
+    if (part != yard_none && !yard_blocker(y, hall, part).empty()) return false;
+    y.next = part;
+    return true;
+}
+// What the order waits for, "" when it waits for nothing.
+inline std::string yard_wait(const Shipyard& y, double iron_kg, double heavy_kg) {
+    if (y.next == yard_none) return {};
+    if (y.making != yard_none) return std::string(yard_words(y.making)) + " comes first";
+    const auto kg = [](double x) { return std::to_string(static_cast<int>(x + 1e-6)) + " kg"; };
+    if (heavy_kg + 1e-9 < yard_heavy_kg(y.next)) return kg(std::max(0.0, heavy_kg)) + " of " + kg(yard_heavy_kg(y.next)) + " of heavy metal are here";
+    if (iron_kg + 1e-9 < yard_iron_kg(y.next)) return kg(std::max(0.0, iron_kg)) + " of " + kg(yard_iron_kg(y.next)) + " of iron are here";
+    return {};
+}
+// Returns true when something was finished.
+inline bool yard_build_v1(Shipyard& y, double dt) {
+    if (y.making == yard_none) return false;
+    y.make_s += dt;
+    if (y.make_s + 1e-9 < yard_make_s(y.making)) return false;
+    if (y.making == yard_bot) y.bot = true; else y.on[static_cast<std::size_t>(y.making)] = true;
+    y.making = yard_none; y.make_s = 0.0;
+    return true;
+}
+}  // namespace everward::simulation

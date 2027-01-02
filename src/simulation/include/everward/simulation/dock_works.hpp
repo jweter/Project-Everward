@@ -6,6 +6,7 @@
 // fetch what is worth having out there (docs/FREIGHT_MK1.md): the metal that mends the main engine.
 #include "everward/simulation/far_family.hpp"
 #include "everward/simulation/ship_designs.hpp"
+#include "everward/simulation/shipyard.hpp"
 #include "everward/simulation/space_dock.hpp"
 #include <algorithm>
 #include <array>
@@ -126,6 +127,7 @@ struct DockWorks {
     double hauled_heavy_kg{};        // heavy metal the probe itself brought home (voyage.hpp)
     Factory factory;
     int silos{};                     // store rooms that stand
+    Shipyard yard;                   // the ship behind the dock (shipyard.hpp)
     ControlCenter center;            // control_center.hpp
     Successor child;
     FarFamily family;                // those that have left (far_family.hpp)
@@ -140,6 +142,7 @@ struct DockWorks {
              + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0)
              + (factory.built || making == "factory" ? factory_iron_kg : 0.0) + silo_iron_kg * (silos + (making == "silo"))
              + (family.ear || making == "ear" ? ear_iron_kg : 0.0)
+             + yard.cost_iron_kg()
              + center_iron_total_kg(center_paid()) + program_iron_kg * center.paid_steps()
              + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
     }
@@ -148,6 +151,7 @@ struct DockWorks {
     [[nodiscard]] double heavy_kg() const {
         double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0) - (factory.built || making == "factory" ? factory_heavy_kg : 0.0);
         kg += family.got_heavy_kg - center_heavy_total_kg(center_paid());
+        kg -= yard.cost_heavy_kg();
         kg -= successor_piece_heavy_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
         for (std::size_t i = 0; i < trips.size(); ++i) kg += static_cast<double>(trips[i]) * freight_load_kg * orbit_bodies[i].heavy;
         return std::abs(kg) < 1e-9 ? 0.0 : kg;
@@ -220,6 +224,7 @@ inline bool works_valid(const DockWorks& w) {
     if (!w.making.empty() && works_make_s(w) <= 0.0) return false;
     if (!center_valid(w.center) || (w.making == "center" && w.center.level >= center_level_most)) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
+    if (!yard_valid(w.yard, w.factory.built) || (!w.yard.name.empty() && (!w.yard.bot || !successor_name_ok(w.yard.name)))) return false;
     if (!far_valid(w.family) || (w.child.gone_s >= 0.0 && w.family.own() < 1) || (!w.engine && !w.family.children.empty())) return false;
     for (const auto& c : w.family.children)
         if (!successor_name_ok(c.name) || std::find(successor_betters.begin(), successor_betters.end(), c.better) == successor_betters.end()
@@ -473,6 +478,27 @@ inline void factory_step_v1(DockWorks& w, SpaceDock& d) {
     if (need.what.empty() || !w.making.empty() || !factory_wait(w, d).empty()) return;
     works_begin(w, d, need.what);
 }
+// ---- Shipyard Mk I. An order begins by itself when its metal is there. A child in the ring goes first.
+inline bool yard_gives_way(const DockWorks& w) { return w.child.begun() && !w.child.whole(); }
+// What the dock holds back for it when the probe lies beside it. The probe's own iron counts as well.
+inline double yard_keeps_iron_kg(const DockWorks& w, double own_iron_kg) {
+    const auto& y = w.yard;
+    return y.next == yard_none || y.making != yard_none || yard_gives_way(w) ? 0.0 : std::max(0.0, yard_iron_kg(y.next) - std::max(0.0, own_iron_kg));
+}
+inline std::string yard_waits_for(const DockWorks& w, const SpaceDock& d, double own_iron_kg) {
+    if (w.yard.next != yard_none && w.yard.making == yard_none && yard_gives_way(w)) return "The metal goes to " + w.child.name + " first";
+    return yard_wait(w.yard, d.iron_kg + std::max(0.0, own_iron_kg), w.heavy_kg());
+}
+inline void yard_step_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, double dt) {
+    auto& y = w.yard;
+    yard_build_v1(y, dt);
+    d.holds = y.holds();
+    if (y.next == yard_none || y.making != yard_none || !yard_waits_for(w, d, own_iron_kg).empty()) return;
+    const double iron = yard_iron_kg(y.next), from_dock = std::min(d.iron_kg, iron);
+    d.iron_kg -= from_dock; w.paid_iron_kg += iron - from_dock;
+    y.making = y.next; y.next = yard_none; y.make_s = 0.0;
+}
+
 // ---- Control Center Mk I. What it takes up by itself it pays from the dock's stores, of which the
 // factory and waiting freighters come first. A probe beside the dock has all its iron, so that is
 // used too, but never what the next level of the center takes. A child in the ring goes first.

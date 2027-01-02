@@ -119,6 +119,9 @@ public:
     bool keep_studying(bool on);
     bool order_factory(const godot::String& what, int body, int n);
     bool set_factory_working(bool on);
+    Dictionary get_yard() const;
+    bool order_yard(const godot::String& part);
+    bool name_yard_ship(const godot::String& name);
     void keep_station(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
