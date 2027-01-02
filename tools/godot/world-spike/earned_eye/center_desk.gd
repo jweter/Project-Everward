@@ -16,7 +16,10 @@ const MODULES := {
 	"foundry":["Foundry", "Melts the plain rock your diggers bring, and finds about 2 kg of heavy metal in every ton", Color(1.0, 0.52, 0.22)],
 	"laboratory":["Laboratory", "The control center works its programs out 50% faster", Color(0.45, 0.78, 1.0)],
 	"hangar":["Hangar", "Berths for 2 more freighters", Color(0.96, 0.80, 0.48)],
-	"observatory":["Observatory", "A great mirror that narrows down where to look for new worlds", Color(0.80, 0.72, 1.0)]}
+	"observatory":["Observatory", "A great mirror that narrows down where to look for new worlds", Color(0.80, 0.72, 1.0)],
+	"receiver":["Sun station", "Makes mirrors that send the light of your star to the station, and can take the light of 12", Color(1.0, 0.84, 0.36)]}
+## What the light can speed up (docs/SUN_COLLECTORS_MK1.md).
+const JOBS := {"dig":"Digging", "build":"Building", "study":"Thinking"}
 const NEW_ROOM := {1:"A room with windows over your dock. From it you can steer the workers you left at the crash site, and work out programs that make everything here better.",
 	2:"A crown of aerials. Programs can go two steps further, and the center can go on studying by itself.",
 	3:"A second deck. Programs can go two steps further.", 4:"Two workrooms on arms. Programs can go two steps further.", 5:"A tall mast with a scanner. Programs can go two steps further."}
@@ -37,6 +40,7 @@ var adrift_line: Label
 var fly: Button
 var tow: Button
 var sky_go: Button               # opens the search of docs/NEW_WORLDS_MK1.md
+var light: Dictionary = {}       # of the sun station: {box, swarm, line, make, jobs}
 var modules := {}                # kind -> {count, go, wait, why}
 var programs_box: VBoxContainer
 var rows := {}                   # id -> {name, pips, now, go, wait, why, bar}
@@ -203,6 +207,60 @@ func _station(under: Node) -> void:
 		if kind == "observatory":
 			sky_go = _button(inside, "Search the sky", search_sky)
 			sky_go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		if kind == "receiver":
+			_light(inside)
+
+func _light(under: Node) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	under.add_child(box)
+	var swarm := Swarm.new()
+	swarm.custom_minimum_size = Vector2(0, 26)
+	box.add_child(swarm)
+	var line := _label(box, "", "")
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 8)
+	box.add_child(pair)
+	var make := _button(pair, "", func(): host.sim.spin_collectors(not bool(works()["station"]["sun"]["spinning"])); refresh())
+	make.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var why := _label(pair, "", "")
+	why.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	var words := Look.text("Light goes to", Look.BODY, Look.MUTED)
+	row.add_child(words)
+	light = {"box":box, "swarm":swarm, "line":line, "make":make, "why":why, "jobs":{}}
+	var group := ButtonGroup.new()
+	for job in JOBS:
+		var button := _button(row, JOBS[job], func(): host.sim.send_light(job); refresh())
+		button.toggle_mode = true
+		button.button_group = group
+		light["jobs"][job] = button
+
+static func power(watts: float) -> String:
+	return "%.1f MW" % (watts/1.0e6)
+
+func _show_light(sun: Dictionary) -> void:
+	light["box"].visible = int(sun["receivers"]) > 0
+	if not light["box"].visible:
+		return
+	var n := int(sun["collectors"])
+	light["swarm"].read(n, int(sun["most"]), float(sun["share"]))
+	light["line"].text = "No mirror flies yet. Each one makes the work you choose %.0f%% faster." % (100.0*float(sun["each_gain"]))
+	if n > 0:
+		light["line"].text = "%d of %d mirrors send you %s: %s goes %.0f%% faster. For each part you catch, your star gives off %.0f billion billion more." % [n, int(sun["most"]), power(float(sun["watts"])), String(JOBS[sun["job"]]).to_lower(), 100.0*float(sun["gain"]), 1.0e-18/float(sun["star_share"])]
+	var on: bool = sun["spinning"]
+	var full := n >= int(sun["most"])
+	light["make"].text = "Stop making mirrors" if on else "Make mirrors: %.0f kg of iron each, %s" % [float(sun["iron_kg"]), minutes(float(sun["make_s"]))]
+	light["make"].visible = not full
+	var why := String(sun["blocker"])
+	var busy := float(sun["share"]) >= 0.0
+	light["why"].text = "All the light it can take. Another sun station takes more." if full else "The next one: %.0f%%." % (100.0*float(sun["share"])) if busy else why + "." if on and why != "" else ""
+	light["why"].visible = light["why"].text != ""
+	light["why"].add_theme_color_override("font_color", Look.GREEN if full else Look.ICE if busy else Look.AMBER)
+	for job in light["jobs"]:
+		light["jobs"][job].set_pressed_no_signal(String(sun["job"]) == job)
 
 ## What there is to know of worlds round the sun. Empty while nobody thinks of looking.
 func sky() -> Dictionary:
@@ -248,7 +306,7 @@ func _show_station(w: Dictionary, level: int) -> void:
 	adrift_box.visible = kind != ""
 	if kind != "":
 		var towed := float(s["tow_share"])
-		adrift_line.text = "The %s is out of the dock. %s" % [kind, "The tug takes it there, %.0f%%." % (100.0*towed) if towed >= 0.0 else "It has to be brought to its place."]
+		adrift_line.text = "The %s is out of the dock. %s" % [String(MODULES[kind][0]).to_lower(), "The tug takes it there, %.0f%%." % (100.0*towed) if towed >= 0.0 else "It has to be brought to its place."]
 		fly.text = "Take over yourself" if towed >= 0.0 else "Fly it in yourself"
 		tow.text = "Let the tug do it, %s" % minutes(float(s["tow_s"]))
 		tow.visible = towed < 0.0
@@ -267,6 +325,8 @@ func _show_station(w: Dictionary, level: int) -> void:
 		row["why"].visible = not row["why"].text.is_empty()
 		row["why"].size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row["why"].add_theme_color_override("font_color", Look.ICE if busy else Look.AMBER)
+		if id == "receiver":
+			_show_light(s["sun"])
 		if id == "observatory":
 			var heavens := sky()
 			var stays := String(heavens.get("blocker", ""))
@@ -464,6 +524,31 @@ class Plan extends Control:
 				draw_polyline(shape, Look.ICE if open else Color(Look.LINE, 0.6), 2.0 if open else 1.0, true)
 				if open:
 					draw_string(Look.bold(), at + Vector2(-20, 6), "+", HORIZONTAL_ALIGNMENT_CENTER, 40, 18, Look.ICE)
+
+## One little mirror for each, and the next one as it grows.
+class Swarm extends Control:
+	var flying := 0
+	var most := 0
+	var share := -1.0
+	func read(n: int, room: int, part: float) -> void:
+		if n != flying or room != most or part != share:
+			flying = n
+			most = room
+			share = part
+			queue_redraw()
+	func _draw() -> void:
+		var rows := 1 if most <= 24 else 2
+		var across := ceili(float(most)/rows)
+		var step := minf((size.x - 8.0)/maxi(1, across), 20.0)
+		var r := minf(step*0.44, size.y/rows*0.44)
+		for i in range(most):
+			var at := Vector2(6.0 + step*(i % across + 0.5), size.y*((i/across) + 0.5)/rows)
+			var shape := Plan.hexagon(at, r)
+			if i < flying:
+				draw_colored_polygon(shape.slice(0, 6), Color(1.0, 0.84, 0.36))
+			elif i == flying and share > 0.05:
+				draw_colored_polygon(Plan.hexagon(at, r*share).slice(0, 6), Look.AMBER)
+			draw_polyline(shape, Color(1.0, 0.84, 0.36, 0.9 if i < flying else 0.3), 1.0, true)
 
 ## Steps behind it, steps this level allows, and the one that fills up now.
 class Pips extends Control:

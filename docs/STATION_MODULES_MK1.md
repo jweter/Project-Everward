@@ -10,7 +10,7 @@ hangs on it. All numbers are a versioned gameplay balance proposal (v1).
 
 - Every level of the control center opens one more place on the boom, up to six. The center's panel
   (**K**) shows the places as a row of hexagons: taken, open and still to come.
-- Four modules can go there, in any mix:
+- Five modules can go there, in any mix:
 
 | Module | What it does |
 | --- | --- |
@@ -18,6 +18,7 @@ hangs on it. All numbers are a versioned gameplay balance proposal (v1).
 | Laboratory | the control center works its programs out 50% faster |
 | Hangar | berths for 2 more freighters |
 | Observatory | narrows down where to look for new worlds ([docs/NEW_WORLDS_MK1.md](NEW_WORLDS_MK1.md)) |
+| Sun station | makes mirrors that send it the light of the star ([docs/SUN_COLLECTORS_MK1.md](SUN_COLLECTORS_MK1.md)) |
 
 - The observatory is offered once the sky can be searched. A circle then shows where to look from the
   start; a second and a third make it smaller. It finds nothing by itself. **Search the sky** is on its
@@ -54,6 +55,4 @@ hand, saving) and `test_station.gd` (panel, keys, a refused and a good arrival, 
 ## Next slices (proposed)
 
 1. Standing orders for the whole fleet.
-2. Power for the station (STA-02): sun collectors on the boom, then free-flying ones in orbit. This is
-   the near end of the road to Solaris, the owner's goal of harvesting a whole star's light
-   (docs/BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md).
+2. What follows the first sun collectors: docs/SUN_COLLECTORS_MK1.md.

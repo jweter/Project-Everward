@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace everward::simulation {
-inline constexpr std::array<std::string_view, 4> station_kinds{{"foundry", "laboratory", "hangar", "observatory"}};
+inline constexpr std::array<std::string_view, 5> station_kinds{{"foundry", "laboratory", "hangar", "observatory", "receiver"}};
 inline constexpr int station_places_most = 6;
 inline constexpr double module_iron_kg = 300.0, module_more_iron_kg = 150.0, module_heavy_kg = 24.0, module_make_s = 1800.0;
 inline constexpr double module_tow_s = 1800.0;             // the tug alone: slowly and carefully
@@ -22,12 +22,29 @@ inline constexpr double laboratory_gain = 0.5;             // programs, for each
 inline constexpr std::size_t hangar_berths = 2;            // freighters, for each hangar
 inline constexpr std::array<double, 4> observatory_share{{0.0, 0.5, 0.8, 1.0}};   // how well the sky is seen, by their number
 
+// Sun Collectors Mk I (docs/SUN_COLLECTORS_MK1.md). A receiver spins mirrors of thin film and lets them
+// go; they fly some way off and send it their light. What the light does is the player's choice.
+inline constexpr std::array<std::string_view, 3> light_jobs{{"dig", "build", "study"}};
+inline constexpr int collectors_each = 12;                 // that one receiver can take the light and the heat of
+inline constexpr double collector_iron_kg = 80.0, collector_make_s = 600.0, collector_gain = 0.03;
+inline constexpr double collector_area_m2 = 700.0, collector_arrives = 0.42, collector_sun_w_m2 = 1361.0;
+inline constexpr double collector_w = collector_area_m2 * collector_sun_w_m2 * collector_arrives;   // at the dock, each
+inline constexpr double collector_star_share = collector_area_m2 / 2.812e23;   // of all its star gives: the sphere one astronomical unit out
+
 struct Station {
     std::vector<int> modules;        // of station_kinds, in the order of their places
     int adrift{-1};                  // the one that is out of the dock and not yet in its place
     double tow_s{-1.0};              // the tug is at it alone since; below zero while it is not
+    int collectors{};                // that fly
+    double spin_s{-1.0};             // on the next one; below zero while none is begun
+    bool spinning{};                 // the player's order: go on making them
+    int light{};                     // of light_jobs: where it goes
     double foundry_kg{};             // heavy metal from common rock, all of it
     [[nodiscard]] int count(int kind) const { return static_cast<int>(std::count(modules.begin(), modules.end(), kind)); }
+    [[nodiscard]] int collectors_most() const { return collectors_each * count(4); }
+    [[nodiscard]] int collectors_paid() const { return collectors + (spin_s >= 0.0); }
+    [[nodiscard]] double light_most() const { return 1.0 + collector_gain * collectors; }      // on whichever job
+    [[nodiscard]] double light_gain(int job) const { return job == light ? light_most() : 1.0; }
     [[nodiscard]] double sky_share() const { return observatory_share[static_cast<std::size_t>(std::min(3, count(3)))]; }
     [[nodiscard]] int out() const { return static_cast<int>(modules.size()) + (adrift >= 0); }   // that were made
 };
@@ -44,6 +61,9 @@ inline bool station_valid(const Station& s) {
     if (s.modules.size() > static_cast<std::size_t>(station_places_most) || s.adrift < -1 || s.adrift >= kinds) return false;
     for (const int k : s.modules) if (k < 0 || k >= kinds) return false;
     if (!std::isfinite(s.tow_s) || (s.tow_s != -1.0 && (s.adrift < 0 || s.tow_s < 0.0 || s.tow_s >= module_tow_s))) return false;
+    if (s.light < 0 || s.light >= static_cast<int>(light_jobs.size()) || s.collectors < 0 || s.collectors_paid() > s.collectors_most()) return false;
+    if (!std::isfinite(s.spin_s) || (s.spin_s != -1.0 && (s.spin_s < 0.0 || s.spin_s >= collector_make_s))) return false;
+    if (s.count(4) == 0 && (s.spinning || s.light != 0)) return false;
     return std::isfinite(s.foundry_kg) && s.foundry_kg >= 0.0 && (s.foundry_kg == 0.0 || s.count(0) > 0);
 }
 inline void station_place(Station& s) {

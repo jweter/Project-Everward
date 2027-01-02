@@ -20,6 +20,7 @@ var jets: Array[Node3D] = []
 var at_m := Vector3(-7.0, 5.0, 26.0)
 var clock := 0.0
 var turning: Array[Node3D] = []
+var aim := Vector3.ZERO            # where the mirrors fly, for the cups of the sun stations
 var guide: Node3D                  # hoops of light that lead to the place, while somebody flies
 var guide_dress: StandardMaterial3D
 
@@ -297,6 +298,47 @@ func _observatory(root: Node3D) -> void:
 	turning.append(dome)
 	_lamp(root, Vector3(0, 0, 2.3), Color(0.55, 0.78, 1.0), 0.9, 3.5)
 
+## A cup of bright plates on a yoke, a burning point held over it, and black fins for the heat left over.
+func _receiver(root: Node3D) -> void:
+	var hull := Prime.Kit.new()
+	var iron := Prime.Kit.new()
+	var fins := Prime.Kit.new()
+	_neck(iron)
+	hull.turned([Vector3(0.62, 0.55, 0), Vector3(1.05, 0.72, 1), Vector3(1.12, 0.90, 1), Vector3(1.12, 1.45, 1), Vector3(0.80, 1.66, 1), Vector3(0.02, 1.70, 0)], 0.5, 48)
+	for side in [-1.0, 1.0]:
+		iron.pipe([Vector3(0, side*1.0, 1.2), Vector3(0, side*1.25, 1.9), Vector3(0, side*0.62, 2.35)], 0.10, 0.6, 10)
+		iron.pipe([Vector3(side*1.0, 0, 1.0), Vector3(side*2.5, 0, 1.0)], 0.06, 0.6, 8)
+		for k in range(6):
+			fins.box(Vector3(side*(1.45 + 0.21*k), 0, 1.0), Vector3(0.03, 1.7, 0.95), Basis.IDENTITY, 0.5, 0.008)
+	_part(root, hull, _pale())
+	_part(root, iron, Prime.bronze())
+	_part(root, fins, _dark())
+	var cup := Node3D.new()
+	cup.name = "Cup"
+	cup.position.z = 2.45
+	root.add_child(cup)
+	var plates := Prime.Kit.new()
+	var frame := Prime.Kit.new()
+	var glow := Prime.Kit.new()
+	for k in range(12):
+		var a := TAU*k/12.0
+		for ring in range(3):
+			var r := 0.52 + 0.46*ring
+			var lean := atan(r/2.2)
+			var turn := Basis(Vector3.BACK, a)*Basis(Vector3.UP, -lean)
+			plates.box(Vector3(cos(a)*r, sin(a)*r, r*r/4.4), Vector3(0.47, TAU*(r + 0.06)/12.0, 0.03), turn, 0.5, 0.01)
+		frame.pipe([Vector3(cos(a)*0.2, sin(a)*0.2, -0.10), Vector3(cos(a)*0.9, sin(a)*0.9, 0.10), Vector3(cos(a)*1.66, sin(a)*1.66, 0.60)], 0.03, 0.6, 6)
+	frame.turned([Vector3(0.02, -0.34, 0), Vector3(0.34, -0.30, 1), Vector3(0.34, -0.02, 1), Vector3(0.02, 0.02, 0)], 0.5, 28)
+	for k in range(3):
+		var a := TAU*(k + 0.5)/3.0
+		frame.pipe([Vector3(cos(a)*1.62, sin(a)*1.62, 0.60), Vector3(cos(a)*0.12, sin(a)*0.12, 1.36)], 0.028, 0.6, 6)
+	frame.turned([Vector3(0.20, 1.34, 0), Vector3(0.22, 1.40, 1), Vector3(0.18, 1.60, 1), Vector3(0.02, 1.62, 0)], 0.5, 24)
+	glow.turned([Vector3(0.02, 1.26, 0), Vector3(0.15, 1.30, 1), Vector3(0.17, 1.35, 0)], 0.5, 24)
+	_part(cup, plates, Prime.metal(Color(0.86, 0.72, 0.46), 0.95, 0.16, 0.05, Color(0.95, 0.86, 0.66)))
+	_part(cup, frame, _dark())
+	_part(cup, glow, _shine(Color(1.0, 0.80, 0.46), 14.0))
+	_lamp(cup, Vector3(0, 0, 1.05), Color(1.0, 0.78, 0.44), 1.6, 3.5)
+
 func build(kind: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = kind.capitalize()
@@ -305,6 +347,7 @@ func build(kind: String) -> Node3D:
 		"laboratory": _laboratory(root)
 		"hangar": _hangar(root)
 		"observatory": _observatory(root)
+		"receiver": _receiver(root)
 	return root
 
 ## Small and square, with a jet at every corner. It holds the module by its far end.
@@ -381,7 +424,7 @@ func _lead(flown: Dictionary, next: int, ring_m: float) -> void:
 		hoop.visible = hoop.position.z < float((flown["at_m"] as Vector3).z) + 1.5
 
 func length() -> float:
-	return 4.25 if loose_kind == "laboratory" else 4.1 if loose_kind == "observatory" else 3.6
+	return 4.25 if loose_kind == "laboratory" else 4.1 if loose_kind in ["observatory", "receiver"] else 3.6
 
 func follow(station: Dictionary, flown: Dictionary, asked: Vector3i, ring_m: float, delta: float) -> void:
 	clock += delta
@@ -426,6 +469,25 @@ func follow(station: Dictionary, flown: Dictionary, asked: Vector3i, ring_m: flo
 	_lead(flown, next, ring_m)
 	for w in turning:
 		w.rotation.z += delta*0.35
+	for i in range(kinds.size()):
+		if kinds[i] == "receiver":
+			_look(standing[i], delta)
+
+## The cup turns to where the light comes from, as far as it can.
+func _look(station: Node3D, delta: float) -> void:
+	var cup: Node3D = station.get_node("Cup")
+	var way := Vector3.BACK if aim == Vector3.ZERO else (station.transform.affine_inverse()*aim).normalized()
+	way.z = maxf(way.z, 0.25)
+	var want := Quaternion(Vector3.BACK, way.normalized())
+	cup.quaternion = want if delta <= 0.0 else cup.quaternion.slerp(want, minf(1.0, delta*0.6))
+
+## Where the light arrives, one for each sun station.
+func cups() -> Array:
+	var out := []
+	for i in range(mini(kinds.size(), standing.size())):
+		if kinds[i] == "receiver":
+			out.append(standing[i].transform*Vector3(0, 0, 2.5))
+	return out
 
 ## What is adrift: where the player has flown it, where the tug alone has come to, or waiting.
 func _carry(station: Dictionary, flown: Dictionary, asked: Vector3i, next: int, ring_m: float, delta: float) -> void:
