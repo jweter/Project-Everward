@@ -60,7 +60,7 @@ inline bool ring_step_v1(FloatRing& r, bool pushing, double stored_j, double dt)
     if (r.temp_k >= ring_limit_k) { r.temp_k = ring_limit_k; r.dropped = true; }
     return holds;
 }
-inline FlightCraft ring_craft(FlightCraft c) { c.thrust_n[0] *= ring_gain; c.exhaust_mps *= ring_gain; return c; }
+inline FlightCraft ring_craft(FlightCraft c) { c.thrust_n[0] *= ring_gain; c.ahead_gain *= ring_gain; return c; }
 // For a way with one burn through the ring and one through the brake doors, which it does not help.
 inline constexpr double ring_way_gain = 2.0 / (1.0 + 1.0 / ring_gain);
 

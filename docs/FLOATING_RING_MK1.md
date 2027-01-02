@@ -37,7 +37,7 @@ power and, in empty space, can lose it only by glowing.
 | Lost | by glowing from 6 m², emissivity 0.9, temperature to the fourth power |
 | Lets go, and rises again | 1400 K, and 900 K |
 
-The brake doors and the small jets gain nothing. A voyage therefore counts one burn with the ring and
+The brake doors and the small jets gain nothing, and use as much gas as before, also while the ring holds. A voyage therefore counts one burn with the ring and
 one without, about 13% more from the gas. To another world the computer turns the ship round, burns in
 short pulses with pauses to cool, and has the full 30% both times.
 

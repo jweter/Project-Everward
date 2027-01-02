@@ -45,6 +45,13 @@ int main() {
     FlightCommand ahead; ahead.push[0] = 1.0;
     for (int i = 0; i < 300; ++i) { a = flight_step_v1(a, ahead, flight_schemes[1], 3400.0, nullptr, plain); b = flight_step_v1(b, ahead, flight_schemes[1], 3400.0, nullptr, good); }
     assert(std::abs(a.gas_kg - b.gas_kg) < 1e-9 && std::abs(b.velocity_mps[0] / a.velocity_mps[0] - ring_gain) < 1e-9 && good.thrust_n[1] == plain.thrust_n[1]);
+    // Nor do they get more from their gas, also while the ring holds: sideways, turning, and backwards.
+    for (int k = 0; k < 3; ++k) {
+        FlightCommand both = ahead, alone; (k == 0 ? both.push[1] : k == 1 ? both.turn[2] : both.push[0]) = k == 2 ? -1.0 : 1.0;
+        alone = both; if (k < 2) alone.push[0] = 0.0;
+        const auto used = [&](const FlightCraft& c, const FlightCommand& cmd) { FlightState f; f.gas_kg = 300.0; return 300.0 - flight_step_v1(f, cmd, flight_schemes[1], 3400.0, nullptr, c).gas_kg; };
+        assert(used(good, alone) == used(plain, alone) && std::abs(used(good, both) - used(plain, both)) < 1e-9);
+    }
     assert(ring_way_gain > 1.0 && ring_way_gain < ring_gain);
 
     // What no game can have led to.
