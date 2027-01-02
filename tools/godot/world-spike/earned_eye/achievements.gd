@@ -48,7 +48,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground", "old-wrecks", "old-whole"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground", "old-wrecks", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -188,6 +188,7 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "old-wrecks", 1 if traces.any(func(q): return q["seen"]) else 0, "Somebody else", "You are not the first out here. Somebody built ships long before you.", "head")
 	add(out, "old-record", records, many("An answer", records), "You counted the way they did, and it opened to you.", "core", "Records", "%d of 2" % records)
 	add(out, "old-whole", 1 if old_ships.get("all", false) else 0, "Eleven rings", "You know something that neither of them wrote down.", "head")
+	add(out, "float-ring", 1 if old_ships.get("ring", {}).get("proven", false) else 0, "Fire that touches nothing", "They are gone, and one thing they knew burns behind you.", "drive")
 
 ## Each bit is hard-faced for itself: the probe's own and those of its mining bots.
 static func hard_faced(upgrades: Array) -> int:
