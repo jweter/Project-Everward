@@ -81,7 +81,7 @@ inline int grow_cell_of(double x, double z) {
 
 // What each square is like before anything grows. Worked out once.
 struct GrowPlace { std::array<float, grow_cells> wet{}; std::array<char, grow_cells> can{}; };   // can: 0 no, 1 yes, 2 too steep, 3 under water
-inline bool grow_world(const NewWorldFacts& w) { return w.kind == new_sleeper; }
+inline bool grow_world(const NewWorldFacts& w) { return w.kind == new_sleeper || w.opened; }
 inline const GrowPlace& grow_place(const NewPlace& p, std::size_t site) {
     using namespace world_detail;
     static std::mutex lock; static std::map<std::pair<std::string, std::size_t>, GrowPlace> known;

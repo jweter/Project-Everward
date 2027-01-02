@@ -91,6 +91,8 @@ const WORDS := {
 	"starlight":{"was":"All that light went out into the dark.", "now":"More of it is yours, and all your work goes faster.", "go":"Look at your star, from the sun station's card.", "show":"make", "label":"Where the power comes from"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
+	"mill":{"was":"Cold air, too thin to keep any warmth.", "now":"Iron dust in it holds the warmth back.", "go":"Build six of them, and the ground begins to help.", "show":"make", "label":"What you have made"},
+	"thaw":{"was":"Ice under red sand, for longer than anybody knows.", "now":"Water in the ground, clouds, and a blue sky.", "go":"Ask the ground whether anything lives there, then sow.", "show":"make", "label":"What you have made"},
 	"green-ground":{"was":"Bare stone, and rain running off it.", "now":"Life holds on there, and makes soil.", "go":"Sow moss and grass on it.", "show":"make", "label":"What you have made"},
 	"forest":{"was":"Nothing on that world was taller than a stone.", "now":"A forest stands there, and goes on without you.", "go":"Come back later and see how far it got.", "show":"make", "label":"What you have made"},
 	"green-water":{"was":"Clear water, with nothing in it.", "now":"It is full of life too small to see.", "go":"Plant kelp and reef, and something can hide there.", "show":"make", "label":"What you have made"},

@@ -31,6 +31,7 @@ struct NewWorldFacts {
     int kind{}, moons{}, parent{};       // parent: 0 none, 1 a great planet in its sky, 2 one with rings
     double orbit_au{}, light{}, year_s{}, day_s{}, year_from{}, tilt_deg{}, radius_km{}, gravity{};
     double air_bar{}, carbon_bar{}, mean_c{}, swing_c{}, sea_share{}, wind_mps{}, parent_deg{}, parent_up{}, parent_way{};
+    double thaw{}; bool opened{};        // only of a world that was warmed (docs/WARMING_MK1.md)
     double hue{}, tone{};                // 0 to 1, for the picture: which way its stone and its air lean
     std::uint32_t seed{};
     std::array<NewSiteFacts, new_site_count> sites{};
@@ -160,7 +161,7 @@ inline NewWeather new_weather(const NewWorldFacts& w, std::size_t site, double t
     n.wind_to = 2.0 * pi * hash(1, 2, seed) + 0.7 * noise(t_s / 1700.0, 5.5, seed + 3);
     if (w.kind == new_sleeper) { n.cloud = std::clamp(0.10 + 0.85 * front, 0.05, 1.0); n.wet = smooth(0.74, 0.96, front); }
     else if (w.kind == new_haze) { n.cloud = 0.55 + 0.3 * front; n.wet = 0.7 * smooth(0.80, 1.0, front); }
-    else { n.cloud = (w.kind == new_salt ? 0.34 : 0.14) * front; n.dust = smooth(0.76, 1.0, front) * (w.kind == new_rust ? 1.0 : 0.6); }
+    else { n.cloud = (w.kind == new_salt ? 0.34 : 0.14 + 0.60 * w.thaw) * front; n.dust = smooth(0.76, 1.0, front) * (w.kind == new_rust ? 1.0 - w.thaw : 0.6); n.wet = 0.8 * w.thaw * smooth(0.80, 0.98, front); }
     n.wind_mps = std::max(0.3, w.wind_mps * (0.8 + 0.9 * noise(t_s / 420.0, 1.5, seed + 4)) + 7.0 * std::max(n.dust, 0.4 * n.wet));
     return n;
 }

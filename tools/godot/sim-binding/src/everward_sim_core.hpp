@@ -5862,7 +5862,7 @@ public:
         ++worlds_.found;
         return true;
     }
-    [[nodiscard]] NewWorldFacts new_facts(int i) const {return new_world_facts(worlds_.seed,static_cast<std::size_t>(i));}
+    [[nodiscard]] NewWorldFacts new_facts(int i) const {return warm_facts(new_world_facts(worlds_.seed,static_cast<std::size_t>(i)),worlds_.worlds[static_cast<std::size_t>(i)].warm);}
     [[nodiscard]] double new_gas_kg(int i) const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),crossing_exhaust_mps(),new_burn_mps(new_facts(i),world_.made(5)));}
     [[nodiscard]] std::string new_blocker(int i) const {
         if (!worlds_.any() || i<0 || i>=worlds_.found) return "Nobody has seen that place yet";
@@ -6034,12 +6034,32 @@ public:
         const auto* s=new_here();
         if (!s) return "No rover stands on the ground";
         if (const auto why=seed_blocker(seed); !why.empty()) return why;
-        return grow_blocker(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s->grow,seed,s->rover.x,s->rover.z,world_time_s());
+        return grow_blocker(new_place_now(worlds_),static_cast<std::size_t>(worlds_.site),s->grow,seed,s->rover.x,s->rover.z,world_time_s());
     }
     bool sow(int seed) {
         if (!sow_blocker(seed).empty()) return false;
         auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)];
-        return grow_sow(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s.grow,seed,s.rover.x,s.rover.z,world_time_s());
+        return grow_sow(new_place_now(worlds_),static_cast<std::size_t>(worlds_.site),s.grow,seed,s.rover.x,s.rover.z,world_time_s());
+    }
+    // Warming Mk I (docs/WARMING_MK1.md): mills that throw iron dust into the air of a cold world.
+    [[nodiscard]] std::string mill_blocker() const {
+        const auto* s=new_here();
+        if (!s) return "No rover stands on the ground";
+        const auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)];
+        if (!warm_world(new_place_of(worlds_).facts)) return "Mills are for cold worlds with iron in their dust";
+        for (const double r:s->readings) if (r<new_read_s) return "First find out what its air, its ground and the deep are made of";
+        const auto& p=new_place_of(worlds_); const auto [x,z]=warm_mill_spot(p,s->mills,w.mills(),s->rover.x,s->rover.z,s->rover.yaw,new_house(worlds_.seed,worlds_.at,worlds_.site));
+        if (const auto why=warm_blocker(p,s->mills,w.mills(),x,z,new_house(worlds_.seed,worlds_.at,worlds_.site)); !why.empty()) return why;
+        return s->mills.sets(grow_step_at(world_time_s()))>0 ? "" : "The rover is still making parts out of the red dust";
+    }
+    bool build_mill() {
+        const auto* here=new_here();
+        if (!here || !mill_blocker().empty()) return false;
+        auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)]; auto& s=w.sites[static_cast<std::size_t>(worlds_.site)]; const auto now=grow_step_at(world_time_s());
+        const auto [x,z]=warm_mill_spot(new_place_of(worlds_),s.mills,w.mills(),s.rover.x,s.rover.z,s.rover.yaw,new_house(worlds_.seed,worlds_.at,worlds_.site));
+        s.mills.at.push_back({x,z}); s.mills.take(now); s.rover.mps=0.0;
+        if (!w.warm.any()) w.warm.step=std::max<std::int64_t>(1,now);
+        return true;
     }
     // Seas Mk I (docs/SEAS_MK1.md): the lander's diver, and what the player puts into the water.
     [[nodiscard]] std::string sea_seed_blocker(int seed) const {   // empty: the player knows how to make it

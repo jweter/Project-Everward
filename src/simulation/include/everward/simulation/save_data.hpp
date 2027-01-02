@@ -1363,7 +1363,17 @@ inline JsonValue new_worlds_to_json(const NewWorlds& n) {
                 if (g.sown()) { v.set("began", int64_to_json(g.began)); v.set("blooms", int64_to_json(g.blooms)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
                 y.set("sea", std::move(v));
             }
+            if (!q.mills.at.empty()) {
+                JsonValue v = JsonValue::make_object(), at = JsonValue::make_array();
+                for (const auto& m : q.mills.at) at.push_back(list(std::array<double, 2>{m.x, m.z}));
+                v.set("at", std::move(at)); v.set("from", int64_to_json(q.mills.from)); y.set("mills", std::move(v));
+            }
             sites.push_back(std::move(y));
+        }
+        if (const auto& h = w.warm; h.any()) {
+            JsonValue v = JsonValue::make_object();
+            v.set("step", int64_to_json(h.step)); v.set("air", list(std::array<double, 3>{h.rods, h.freed, h.thaw})); v.set("open", JsonValue(h.open));
+            x.set("warm", std::move(v));
         }
         x.set("sites", std::move(sites));
         if (std::any_of(w.sites.begin(), w.sites.end(), [](const auto& q) { return q.scanned > 0.0; })) x.set("scanned", list(std::array<double, new_site_count>{w.sites[0].scanned, w.sites[1].scanned, w.sites[2].scanned}));
@@ -1408,6 +1418,11 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
             q.down = true;
             std::array<double, 3> at{}; from(y, "rover", at); q.rover.x = at[0]; q.rover.z = at[1]; q.rover.yaw = at[2]; q.rover.lamp = y.require("lamp").as_bool();
             from(y, "readings", q.readings); from(y, "sights", q.sights);
+            if (const JsonValue* v = y.find("mills")) {
+                for (const auto& a : v->require("at").as_array()) { const auto& two = a.as_array(); if (two.size() != 2 || q.mills.at.size() >= static_cast<std::size_t>(warm_mills_most)) throw std::runtime_error("invalid mills"); q.mills.at.push_back({two[0].as_double(), two[1].as_double()}); }
+                q.mills.from = whole(v->require("from"), 0, INT64_MAX / 1000);
+                if (q.mills.at.empty()) throw std::runtime_error("invalid mills");
+            }
             if (const JsonValue* v = y.find("grow")) {
                 auto& g = q.grow;
                 const auto& asked = v->require("samples").as_array();
@@ -1424,6 +1439,10 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
                 g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
                 if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); g.blooms = static_cast<int>(whole(v->require("blooms"), 0, 1000000)); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid sea"); }
             }
+        }
+        if (const JsonValue* v = x.find("warm")) {
+            std::array<double, 3> a{}; from(*v, "air", a);
+            w.warm.step = whole(v->require("step"), 1, INT64_MAX / 1000); w.warm.rods = a[0]; w.warm.freed = a[1]; w.warm.thaw = a[2]; w.warm.open = v->require("open").as_bool();
         }
         if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
         if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }

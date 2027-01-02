@@ -226,6 +226,8 @@ public:
     PackedFloat32Array get_growth_trees(int64_t from_i, int64_t from_j, int64_t wide) const;
     PackedVector2Array get_growth_next(int64_t seed) const;
     bool sow_seed(int64_t seed);
+    Dictionary get_mills() const;
+    bool build_mill();
     Dictionary get_sea(int64_t world, int64_t site) const;
     Dictionary get_sea_here() const;
     PackedByteArray get_sea_map() const;
