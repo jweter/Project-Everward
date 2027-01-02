@@ -4,6 +4,7 @@ extends CanvasLayer
 const Look := preload("res://earned_eye/interface_theme.gd")
 const Shipyard := preload("res://earned_eye/shipyard.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
+const OwnFleet := preload("res://earned_eye/own_fleet.gd")
 const WIDE := 500.0
 const IDS := ["bot", "spine", "hold", "port", "starboard", "cooler", "refinery", "bridge", "engine"]
 
@@ -24,6 +25,11 @@ var design_button: Button                 # to the drawing board (docs/SHIP_DESI
 var berth_row: HBoxContainer              # the player's own ship, beside the yard
 var berth_line: Label
 var berth_off: Button
+var fleet_row: HBoxContainer              # the ships that left the berth, one at a time
+var fleet_line: Label
+var fleet_buttons: Dictionary = {}         # next, fly, home
+var fleet_at := 0
+var berth_fly: Button
 var name_box: HBoxContainer
 var name_edit: LineEdit
 var note: Label
@@ -65,7 +71,20 @@ func mount(eye: Node) -> void:
 		host.sim.call_off_ship()
 		host.free_flight.read_yard(host.sim)
 		refresh())
-	berth_off.add_theme_font_size_override("font_size", 12)
+	berth_fly = _button(berth_row, "Fly it", func() -> void: _told(host.fly_craft(-1)))
+	_small(berth_off)
+	_small(berth_fly)
+	fleet_row = HBoxContainer.new()
+	column.add_child(fleet_row)
+	fleet_line = Look.text("", Look.SMALL, Look.ICE)
+	fleet_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fleet_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	fleet_row.add_child(fleet_line)
+	for b in [["next", "Next", next_craft], ["home", "Bring it home", func() -> void:
+			host.sim.tow_own_ship(fleet_at)
+			refresh()], ["fly", "Fly it", func() -> void: _told(host.fly_craft(fleet_at))]]:
+		fleet_buttons[b[0]] = _button(fleet_row, b[1], b[2])
+		_small(fleet_buttons[b[0]])
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 2)
 	column.add_child(list)
@@ -124,6 +143,14 @@ func _button(under: Node, text: String, act: Callable) -> Button:
 	under.add_child(button)
 	return button
 
+static func _small(button: Button) -> void:
+	button.add_theme_font_size_override("font_size", 12)
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var flat: StyleBox = Look.theme().get_stylebox(state, "Button").duplicate()
+		flat.content_margin_top = 1
+		flat.content_margin_bottom = 1
+		button.add_theme_stylebox_override(state, flat)
+
 static func _bar(under: Node, ink: Color, tall: float) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
@@ -140,7 +167,7 @@ func _row(under: Node, id: String) -> Dictionary:
 	button.toggle_mode = true
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.text = "      " + Shipyard.WORDS[id]
-	button.custom_minimum_size = Vector2(WIDE - 40, 29)
+	button.custom_minimum_size = Vector2(WIDE - 40, 25)
 	button.pressed.connect(choose.bind(id))
 	under.add_child(button)
 	var mark := Control.new()
@@ -268,6 +295,10 @@ func refresh() -> void:
 	berth_row.visible = not berth.is_empty()
 	berth_line.text = Shipyard.berth_line(yard)
 	berth_off.visible = not berth.is_empty() and float(berth["share"]) <= 0.0
+	berth_fly.visible = not berth.is_empty() and berth["ready"]
+	berth_fly.disabled = String(berth.get("fly_blocker", "")) != ""
+	berth_fly.tooltip_text = String(berth.get("fly_blocker", ""))
+	_show_fleet()
 	work_bar.visible = String(yard["making"]) != ""
 	work_bar.value = float(yard["make_share"])
 	for id in IDS:
@@ -283,7 +314,7 @@ func refresh() -> void:
 	for kind in ["iron", "heavy"]:
 		var need := float(p[kind + "_kg"])
 		var have := maxf(0.0, float(yard[kind + "_kg"]))
-		bars[kind]["line"].modulate.a = 0.0 if paid or need <= 0.0 else 1.0
+		bars[kind]["line"].visible = not (paid or need <= 0.0)
 		bars[kind]["label"].text = "%s   %.0f of %.0f kg" % ["Iron" if kind == "iron" else "Heavy metal", minf(have, need), need]
 		bars[kind]["bar"].value = clampf(have/maxf(need, 1.0), 0.0, 1.0)
 	var blocked := String(p["blocker"])
@@ -296,6 +327,28 @@ func refresh() -> void:
 	look_button.disabled = not yard["bot"]
 	design_button.visible = yard["bot"]
 	host.free_flight.yard_pick(chosen)
+
+func _show_fleet() -> void:
+	var ships: Array = host.sim.get_own_ships() if host.sim.has_method("get_own_ships") else []
+	fleet_row.visible = not ships.is_empty()
+	if ships.is_empty():
+		return
+	fleet_at = posmod(fleet_at, ships.size())
+	var d: Dictionary = ships[fleet_at]
+	fleet_line.text = ("%d of %d   " % [fleet_at + 1, ships.size()] if ships.size() > 1 else "") + OwnFleet.about(d)
+	fleet_line.tooltip_text = String(d["blocker"])
+	fleet_buttons["next"].visible = ships.size() > 1
+	fleet_buttons["home"].disabled = bool(d["towed"])
+	fleet_buttons["fly"].disabled = String(d["blocker"]) != ""
+	fleet_buttons["fly"].tooltip_text = String(d["blocker"])
+
+func next_craft() -> void:
+	fleet_at += 1
+	refresh()
+
+func _told(ok: bool) -> void:
+	if not ok:
+		note.text = host.last_command
 
 func _note(p: Dictionary, yard: Dictionary) -> String:
 	if p["on"] or yard["making"] == p["id"]:

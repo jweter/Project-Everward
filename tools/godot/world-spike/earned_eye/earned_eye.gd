@@ -343,6 +343,8 @@ func sync_hull() -> void:
 				camera.global_transform=free_flight.rock_eye()
 			if free_flight.yard_view():
 				camera.global_transform=free_flight.yard_eye()
+			if free_flight.craft_view():
+				camera.global_transform=free_flight.fleet.eye()
 			if free_flight.foot_view():
 				camera.global_transform=free_flight.foot_eye()
 			if free_flight.far_view():
@@ -551,6 +553,14 @@ func where_to() -> bool:
 	return true
 
 ## The heavy ship and the bot that builds it (docs/SHIPYARD_MK1.md).
+## To the controls of a ship the player designed. which: see free_flight.take_craft.
+func fly_craft(which: int) -> bool:
+	last_command=free_flight.take_craft(which)
+	if last_command=="" and yard_desk.visible:
+		yard_desk.close()
+	_refresh()
+	return last_command==""
+
 func open_yard() -> bool:
 	if free_flight==null or free_flight.yard.is_empty():
 		last_command="A yard for a great ship needs the factory hall first. It is on the Workers screen."
@@ -1914,6 +1924,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			last_command=answered
 			_refresh()
 		return
+	# At the controls of a ship of their own, every key is for it, apart from the ones for the game itself.
+	if event is InputEventKey and event.pressed and not event.echo and not flying_free.is_empty() and free_flight.craft_view() and not terminal.menu.visible and event.keycode not in [KEY_P,KEY_M]:
+		if event.keycode==KEY_V:
+			sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
+		elif not free_flight.fleet.key(sim,event.keycode):
+			free_flight.key(event.keycode,true)
+		_refresh()
+		return
 	if event is InputEventKey and not event.pressed and not flying_free.is_empty():
 		free_flight.key(event.keycode,false)
 		return
@@ -1967,6 +1985,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					read_letters()
 				elif event.keycode==KEY_N and free_flight.skin!=null:
 					change_body()
+				elif event.keycode==KEY_F and free_flight.ready_craft():
+					fly_craft(-1)
 				elif event.keycode==KEY_F and free_flight.foot_view():
 					last_command=free_flight.take_digger()
 				elif event.keycode==KEY_V:

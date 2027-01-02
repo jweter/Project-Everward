@@ -57,6 +57,30 @@ inline void check_yard(const std::string& hall) {
         assert(one.save_json() == many.save_json());
         run(t, [&] {return t.works().yard.berth->ready();}, 20000); twice(t.save_json());
         assert(std::abs(t.works().yard.cost_iron_kg() - iron - berth_for(dart).iron_kg) < 1e-6);
+        // Out of the berth, flown, saved on the way, let go, and fetched by the tug.
+        run(t, [&] {return t.own_ship_blocker(-1).empty();}, 20000);
+        assert(!t.fly_own_ship(0) && !t.tow_own_ship(0) && t.fly_own_ship(-1) && !t.works().yard.berth && t.works().yard.ships.size() == 1);
+        assert(std::abs(t.works().yard.cost_iron_kg() - iron - berth_for(dart).iron_kg) < 1e-6);
+        const auto& own1 = t.works().yard.ships[0]; const auto left = own1.at.position_m;
+        assert(own1.at.gas_kg > 0.0 && t.steer_own_ship({{1.0, 0.0, 0.0}, {0.0, 0.0, 0.3}, false}) && t.advance_ticks(6000000));
+        assert(own_apart_m(left, own1.at.position_m) > 5.0 && own1.at.gas_kg < own1.numbers.gas_kg);
+        const std::string flying = t.save_json(); twice(flying);
+        for (int k = 0; k < 6; ++k) {
+            auto f = deserialize_save_game(flying); auto& y = f.probes[0].orbit->works.yard; auto& o = y.ships[0];
+            if (k == 0) o.at.gas_kg = o.numbers.gas_kg * 2.0;
+            if (k == 1) y.tanked_kg = 0.0;
+            if (k == 2) y.tanked_kg = 1e7;
+            if (k == 3) o.at.attitude = {2.0, 0.0, 0.0, 0.0};
+            if (k == 4) o.best_s = 1.0;
+            if (k == 5) y.ships.assign(own_ships_most + 1, o);
+            SimCore bad; if (bad.load_json(serialize_save_game(f))) {std::fprintf(stderr, "OWN SHIP forged %d was accepted\n", k); std::abort();}
+        }
+        {SimCore p, q; assert(p.load_json(flying) && q.load_json(flying) && !p.own_wheel());       // nobody at the wheel: it comes to rest
+         assert(p.advance_ticks(60000000)); for (int i = 0; i < 60; ++i) assert(q.advance_ticks(1000000));
+         assert(p.save_json() == q.save_json() && p.works().yard.ships[0].still() && p.fly_own_ship(0));}
+        assert(t.let_go_own_ship() && !t.let_go_own_ship() && t.tow_own_ship(0) && !t.tow_own_ship(0) && !t.fly_own_ship(0)); twice(t.save_json());
+        run(t, [&] {return !t.works().yard.ships[0].towed();}, 100);
+        assert(own_apart_m(t.works().yard.ships[0].at.position_m, own_mooring(t.works().yard.ships, 0).position_m) < 1e-9); twice(t.save_json());
     }
     // The same way on from a save, in one step and in many.
     SimCore a, b; assert(a.load_json(half) && b.load_json(half));

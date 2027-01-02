@@ -65,16 +65,15 @@ inline YardFrame yard_frame() {
     return {{rock_centre_m[0] + up[0] * r, rock_centre_m[1] + up[1] * r, rock_centre_m[2] + up[2] * r}, up, ahead, side};
 }
 // Solid from the day the yard is laid out, so that nobody is inside when something is finished.
-inline RockTouch yard_touch(const FlightState& s) {
+template <class F> inline void yard_points(F&& f) {
     const auto o = yard_frame();
-    return balls_touch(s, yard_ball_m, [&](auto&& f) {
-        for (int i = -5; i <= 6; ++i) {
-            std::array<double, 3> p{};
-            for (std::size_t k = 0; k < 3; ++k) p[k] = o.base[k] + o.up[k] * (yard_up_m + 0.6) - o.ahead[k] * (2.4 * i);
-            f(p);
-        }
-    });
+    for (int i = -5; i <= 6; ++i) {
+        std::array<double, 3> p{};
+        for (std::size_t k = 0; k < 3; ++k) p[k] = o.base[k] + o.up[k] * (yard_up_m + 0.6) - o.ahead[k] * (2.4 * i);
+        f(p);
+    }
 }
+inline RockTouch yard_touch(const FlightState& s) { return balls_touch(s, yard_ball_m, [](auto&& f) { yard_points(f); }); }
 
 // Keeps the probe out of it. touch(s) says how near it is. Returns how fast it struck, or 0.
 template <class Touch> inline double frame_contact_v1(FlightState& s, Touch&& touch) {

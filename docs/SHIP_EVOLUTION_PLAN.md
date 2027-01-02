@@ -166,7 +166,7 @@ and a save without one means the size of today. Drawing something the size of a 
 from the middle of a scene, positions lose precision.
 
 **The drawing board exists** since January 2, 2027: [ship design](SHIP_DESIGN_MK1.md). The builder
-bot builds what it draws. Flying it comes next.
+bot builds what it draws. It is flown round the rock from afar, and measured on a course of hoops.
 
 **Later ships must not look like the probe (owner, 2027-01-01):** "the ships need upgrades, they
 should look nothing like a simple probe." Today's parts make a line from nose to stern, which is the
