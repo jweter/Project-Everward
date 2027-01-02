@@ -7,13 +7,17 @@ const NewLand := preload("res://earned_eye/new_world_land.gd")
 const NewNotes := preload("res://earned_eye/new_world_notes.gd")
 const NewGuide := preload("res://earned_eye/new_world_guide.gd")
 const NewOver := preload("res://earned_eye/new_world_over.gd")
-const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2}
+const NewGrow := preload("res://earned_eye/new_growth_guide.gd")
+const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2, KEY_4:3, KEY_5:4, KEY_KP_4:3, KEY_KP_5:4}   # a place from above, a seed on the ground
 
 var world: Dictionary = {}             # get_new_world of the one it is about
 var sights := PackedFloat32Array()     # get_new_sights, seven numbers each
 var where := ""                        # the world and place the ground was made for
 var page := 0                          # notes at this place when last looked
 var page_of := ""
+var grow := NewGrow.new(self)          # words for what the player sows (docs/GROWING_MK1.md)
+var _field := PackedByteArray()        # get_growth_map, for the minute and place in _field_of
+var _field_of := ""
 
 func mount(eye: Node) -> void:
 	name = "NewWorldView"
@@ -31,11 +35,42 @@ func reset() -> void:
 	where = ""
 	page_of = ""
 	world = {}
+	# Another save can hold another field at the very same minute.
+	_field_of = ""
+	_field = PackedByteArray()
+	if grow != null:
+		grow.told = []
 
 func read_native() -> void:
 	info = host.sim.get_new_worlds() if able() else {}
 	if busy():
 		world = host.sim.get_new_world(int(info["at"]))
+		if info["down"]:
+			info["growth"] = host.sim.get_growth_here()
+
+## The field of squares as it is this minute.
+func field() -> PackedByteArray:
+	var g: Dictionary = info.get("growth", {})
+	if g.is_empty() or not g["can"]:
+		return PackedByteArray()
+	var now := "%d/%d/%d/%d" % [int(info["at"]), int(info["site"]), int(g["step"]), int(g["packs"])]
+	if now != _field_of:
+		_field_of = now
+		_field = host.sim.get_growth_map()
+	return _field
+
+func sow(k: int) -> void:
+	var g: Dictionary = info.get("growth", {})
+	if g.is_empty() or not g["can"]:
+		return
+	if not host.sim.sow_seed(k):
+		said = String(g["why"][k]) + "."
+		return
+	read_native()
+	over.bar.flash[k] = 1.0
+	if land != null and land.growth != null:
+		land.growth.refresh()
+	said = "%s is sown. It takes from here to ten metres all round." % NewGrow.SEEDS[k]
 
 func busy() -> bool:
 	return info.has("home") and not info["home"]
@@ -69,7 +104,10 @@ func key(code: int, pressed: bool) -> bool:
 		return super(code, pressed)
 	said = ""
 	if code in PICK:
-		choose(PICK[code])
+		if on_ground():
+			sow(PICK[code])
+		elif PICK[code] < 3:
+			choose(PICK[code])
 		return true
 	match code:
 		KEY_N:
@@ -115,6 +153,11 @@ func mouse(event: InputEvent, began_here: bool) -> void:
 		var k: int = over.place_hit(event.position)
 		if k >= 0:
 			choose(k)
+			return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and began_here and on_ground() and not bare and not fast:
+		var row: int = over.bar.row_at(event.position - over.global_position)
+		if row >= 0:
+			sow(row)
 			return
 	super(event, began_here)
 
@@ -228,7 +271,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights)
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field())
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:
@@ -257,7 +300,9 @@ func key_list() -> Array:
 		return [["Any key", "stop"]]
 	var keys := []
 	if on_ground():
-		keys = [["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["V", "ship's eye"]]
+		if info.has("growth") and info["growth"]["can"] and info["growth"]["lifeless"]:
+			keys.append(["1 - 5", "sow"])
+		keys.append_array([["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["V", "ship's eye"]])
 	elif falling():
 		return [["Arrows", "look"], ["P", "photo mode"], ["Tab", "onboard computer"]]
 	else:

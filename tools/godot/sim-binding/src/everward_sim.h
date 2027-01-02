@@ -164,6 +164,7 @@ public:
     bool forget_voyage();
     Dictionary get_old_wrecks() const;
     Array get_wreck_limbs() const;
+    bool ask_float_ring();
     bool flash_at_wreck();
     Dictionary get_living_world() const;
     Dictionary get_world_sky() const;
@@ -205,6 +206,13 @@ public:
     bool leave_new_site();
     bool name_new_world(int64_t i, String name);
     bool light_new_lamp(bool on);
+    Dictionary get_growth(int64_t world, int64_t site) const;
+    Dictionary get_growth_here() const;
+    PackedByteArray get_growth_map() const;
+    PackedFloat32Array get_growth_trees(int64_t from_i, int64_t from_j, int64_t wide) const;
+    PackedVector2Array get_growth_next(int64_t seed) const;
+    bool sow_seed(int64_t seed);
+    bool scan_new_site(int64_t world, int64_t site, double share);
     void set_new_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;

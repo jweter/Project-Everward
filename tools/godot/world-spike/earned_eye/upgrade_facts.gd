@@ -74,6 +74,7 @@ const WORDS := {
 	"old-wrecks":{"was":"As far as you knew, you were the first out here.", "now":"Somebody built ships long before you.", "go":"Look at the rest of it. O opens your notes.", "show":"reach", "label":"What you know"},
 	"old-record":{"was":"It knocked or blinked, and waited.", "now":"It has told you its side.", "go":"Read it with O.", "show":"reach", "label":"What you know"},
 	"old-whole":{"was":"Two wrecks and seven riddles.", "now":"You know what neither record says.", "go":"Read the end of your notes with O.", "show":"reach", "label":"What you know"},
+	"float-ring":{"was":"The bell held the jet, and metal can only get so hot.", "now":"A field holds it. Every kilogram of gas takes you further.", "go":"Burn hard, and watch how hot the ring gets.", "show":"bar", "from":100.0, "to":130.0, "unit":"%", "label":"Push, and speed from the same gas"},
 	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X. Then F, and you fly it.", "show":"reach", "label":"What you have made"},
 	"center":{"was":"You had to be there to work there.", "now":"You steer the crash site's workers from up here.", "go":"Open it with K, and choose its first program.", "show":"reach", "label":"What you can reach"},
 	"module-foundry":{"was":"Heavy metal had to be fetched from far away.", "now":"Your diggers' own rock gives some too.", "go":"Keep the diggers at work.", "show":"make", "label":"Where heavy metal comes from"},
@@ -84,6 +85,8 @@ const WORDS := {
 	"starlight":{"was":"All that light went out into the dark.", "now":"More of it is yours, and all your work goes faster.", "go":"Look at your star, from the sun station's card.", "show":"make", "label":"Where the power comes from"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
+	"green-ground":{"was":"Bare stone, and rain running off it.", "now":"Life holds on there, and makes soil.", "go":"Sow moss and grass on it.", "show":"make", "label":"What you have made"},
+	"forest":{"was":"Nothing on that world was taller than a stone.", "now":"A forest stands there, and goes on without you.", "go":"Come back later and see how far it got.", "show":"make", "label":"What you have made"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
