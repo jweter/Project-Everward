@@ -102,7 +102,7 @@ int main() {
     cool.yards.back().finning = true; run_to(cool, [](const auto& y) { return !y.finning; });
     assert(!cool.yards.back().hot() && std::abs(cool.yards.back().cool_kg() / cool.yards.back().yards_kg - 4.0) < 1e-6 && cool.yards.back().copying);
     run_to(cool, [](const auto& y) { return y.hot(); }); assert(cool.yards.back().can_fin()); cool.yards.back().finning = true;
-    run_to(cool, [](const auto& y) { return y.hot(); }); cool.yards.back().copying = false;
+    run_to(cool, [](const auto& y) { return y.hot() && !y.finning; }); cool.yards.back().copying = false;
     assert(cool.yards.back().mirrors_in_s() < 4.0 * 3600.0);
     run_to(cool, [](const auto& y) { return y.done(); });
     assert(cool.share() > 1e-2 && cool.marks() == 5 && cool.yards.back().fins_kg < 0.002 * stone_metal_kg(sun_stones[8]));
