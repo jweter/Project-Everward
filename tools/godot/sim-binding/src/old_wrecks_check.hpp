@@ -50,4 +50,29 @@ inline void check_old_wrecks(const std::string& there) {
         SimCore bad; if (bad.load_json(json)) {std::fprintf(stderr, "OLD_WRECKS forged %d was accepted\n", k); std::abort();}
     }
     std::puts("OLD_WRECKS_NATIVE_PASS");
+    // Floating Ring Mk I: asked for, paid, made, tried, kept.
+    assert(last.find("\"ring\"") == std::string::npos);
+    {SimCore s; assert(s.load_json(there) && !s.ask_ring());}
+    SimCore s; assert(s.load_json(last));
+    const double iron = s.iron_kg();
+    assert(s.ask_ring() && !s.ask_ring()); twice(s.save_json());
+    assert(s.advance_ticks(100000000));
+    if (iron + 1e-9 < ring_iron_kg) {
+        assert(!s.wrecks().ring.paid());
+        auto f = deserialize_save_game(s.save_json()); auto& o2 = *f.probes[0].orbit;
+        o2.wrecks.ring.dock_kg = ring_iron_kg; o2.wrecks.ring.made_s = ring_make_s;      // as if the dock had paid
+        assert(s.load_json(serialize_save_game(f)));
+    } else assert(std::abs(iron - ring_iron_kg - s.iron_kg()) < 1e-6);
+    assert(s.wrecks().ring.made() && !s.ring_holds()); twice(s.save_json());
+    const double way = s.way_exhaust_mps(), cross = s.crossing_exhaust_mps();
+    FlightCommand ahead; ahead.push[0] = 1.0; s.set_flight_command(ahead); assert(s.advance_ticks(1000000) && s.ring_holds());
+    assert(s.way_exhaust_mps() == way);                       // nobody counts on it before it has held
+    assert(s.advance_ticks(3000000) && s.wrecks().ring.proven() && s.way_exhaust_mps() > 1.1 * way && std::abs(s.crossing_exhaust_mps() - ring_gain * cross) < 1e-6);
+    const auto hot = s.save_json(); twice(hot);
+    SimCore a, b; assert(a.load_json(hot) && b.load_json(hot));
+    assert(a.advance_ticks(5000000)); for (int k = 0; k < 50; ++k) assert(b.advance_ticks(100000));
+    assert(a.save_json() == b.save_json());
+    auto f = deserialize_save_game(hot); f.probes[0].orbit->wrecks.answered[wreck_core] = false;
+    SimCore bad; assert(!bad.load_json(serialize_save_game(f)));
+    std::puts("FLOAT_RING_NATIVE_PASS");
 }

@@ -1676,6 +1676,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 if (w.answered[i]) answered.push_back(JsonValue(std::string(wreck_traces[i].id)));
             }
             c.set("look_s", std::move(look)); c.set("answered", std::move(answered));
+            if (const auto& r = w.ring; r.asked) {
+                JsonValue q = JsonValue::make_object();
+                q.set("own_kg", JsonValue(r.own_kg)); q.set("dock_kg", JsonValue(r.dock_kg)); q.set("made_s", JsonValue(r.made_s));
+                q.set("temp_k", JsonValue(r.temp_k)); q.set("dropped", JsonValue(r.dropped)); q.set("held_s", JsonValue(r.held_s));
+                c.set("ring", std::move(q));
+            }
             e.set("wrecks", std::move(c));
         }
         if (const auto& n = o.worlds; n.any()) {
@@ -2638,6 +2644,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 for (const auto& a : answered) if (a.as_string() == wreck_traces[i].id) w.answered[i] = true;
             }
             if (!w.any() || known != look.as_object().size() || static_cast<std::ptrdiff_t>(answered.size()) != std::count(w.answered.begin(), w.answered.end(), true)) throw std::runtime_error("invalid old wrecks");
+            if (const JsonValue* q = c->find("ring")) {
+                auto& r = w.ring; r.asked = true;
+                r.own_kg = q->require("own_kg").as_double(); r.dock_kg = q->require("dock_kg").as_double(); r.made_s = q->require("made_s").as_double();
+                r.temp_k = q->require("temp_k").as_double(); r.dropped = q->require("dropped").as_bool(); r.held_s = q->require("held_s").as_double();
+            }
         }
         if (const JsonValue* c = e->find("new_worlds")) {
             auto& n = o.worlds;
@@ -4327,7 +4338,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
-            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg;
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg+probe.orbit->wrecks.ring.dock_kg;
             if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>(dig_iron_most+w.yard.refined())*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share+w.yard.refined())*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.orbit) for (const auto& w : probe.orbit->worlds.worlds) for (const auto& s : w.sites) if (s.grow.any()) {

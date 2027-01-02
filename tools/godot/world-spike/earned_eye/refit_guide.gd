@@ -332,6 +332,9 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 		return t.look_step("Your new body has a sound engine and a full tank. The other places round this moon you have only seen through your survey probes.","press J to choose where to go")
 	if int(up.voyage["been"])==0:
 		return t.look_step("%s is on its way, and on its own. Your engine burns as well as its own does, and so far you have only seen the other places through your survey probes."%called,"press J to choose where to go")
+	var ring:=float_ring(up)
+	if not ring.is_empty() and (up.arrived() or ring_tried(up)):
+		return ring
 	if not up.arrived():
 		return t.look_step("Home. Your dock takes the metal you brought once you hold still beside it.",up.advice())
 	var news:=far_away(up)
@@ -458,6 +461,28 @@ func old_ones(up: Node) -> Dictionary:
 		return t.look_step("You understand %d of %d things about the two old wrecks."%[int(up.old["known"]),int(up.old["known_most"])],"press Y to go on looking, or press J to go home")
 	return {}
 
+## Once begun, the trial beside the dock goes on although the ship moves off.
+func ring_tried(up: Node) -> bool:
+	return up.ring()["made"] and up.ring_watched
+
+## What the pale ship knew, round the player's own engine (docs/FLOATING_RING_MK1.md).
+func float_ring(up: Node) -> Dictionary:
+	var ring: Dictionary=up.ring()
+	if ring.is_empty() or ring["proven"] or not up.old["all"]:
+		return {}
+	if ring["can"]:
+		if up.at_old():
+			return t.look_step("%s: %s %s"%up.WreckNotes.LAST,"press O: one thing they knew could be built into your ship")
+		return t.look_step("The pale ship held its parts with a field and never touched them. Your engine's fire could be held like that.","press O and build the ring")
+	if not ring["asked"]:
+		return {}
+	if not ring["paid"]:
+		var short:="The ring for your engine takes %.0f kg of iron, and you have %.0f kg."%[float(ring["iron_kg"]),floorf(float(ring["iron_have_kg"]))]
+		return t.look_step(short,"press J and go home: your dock has iron" if up.away() else "press H to mine more" if String(up.hauling["rock_blocker"]).is_empty() else stay_beside(up))
+	if up.away():
+		return t.look_step("Eight blocks of crystal float round your engine now, and nothing touches them. The first long burn will try them." if ring["made"] else "The ring for your engine is being made. It will be ready in %.0f seconds, and you can fly on."%ceilf(float(ring["left_s"])),"press J to go home")
+	return t.look_step("Eight blocks of crystal float round your engine, and nothing touches them. Nobody has burned an engine through them yet.",up.try_ring()) if ring["made"] else {}
+
 func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 	var where: String=up.name_of(up.goal_place())
 	if up.plotted():
@@ -479,6 +504,9 @@ func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 	var others:=old_ones(up)
 	if not others.is_empty():
 		return others
+	var ring:=float_ring(up)
+	if not ring.is_empty():
+		return ring
 	if up.at_old() and up.old["all"] and not up.arrived() and dug<=0.0:
 		return t.look_step("%s: %s %s"%up.WreckNotes.LAST,"press O to read all of it again, or press J to go home")
 	if dug>0.0:

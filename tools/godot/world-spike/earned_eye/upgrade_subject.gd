@@ -36,7 +36,7 @@ static func find(host: Node, id: String) -> Dictionary:
 			out["whole"].append(host.launch_gear.sled)
 		"launch-tank": out = built(host.launch_gear.tank, "Launch tank")
 		"flyer": out = built(host.flyer, "Flyer")
-		"weld", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "ear", "child", "body": out = _orbit(host, id)
+		"weld", "float-ring", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "ear", "child", "body": out = _orbit(host, id)
 		"mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5": return _mirrors(host, int(id.right(1)))
 		"yard-bot", "yard-spine", "yard-hold", "yard-port", "yard-starboard", "yard-cooler", "yard-refinery", "yard-bridge", "yard-engine", "yard-own", "refit", "makes", "swarm": out = _orbit(host, id)
 		_:
@@ -162,6 +162,12 @@ static func _orbit(host: Node, id: String) -> Dictionary:
 		return {}
 	match id:
 		"weld": return probe(host, fly.straps.duplicate()) if fly.aft != null else {}
+		"float-ring":
+			if fly.float_ring == null:
+				return {}
+			var it := added(fly.aft, [fly.float_ring], "Your engine").merged({"yaw":0.7, "pitch":0.22})
+			it["spot"] = AABB(Vector3(-1.1, -1.1, 2.9), Vector3(2.2, 2.2, 1.9))
+			return it
 		"engine":
 			if fly.aft == null:
 				return {}
