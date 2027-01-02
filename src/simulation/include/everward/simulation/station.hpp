@@ -13,13 +13,14 @@
 #include <vector>
 
 namespace everward::simulation {
-inline constexpr std::array<std::string_view, 3> station_kinds{{"foundry", "laboratory", "hangar"}};
+inline constexpr std::array<std::string_view, 4> station_kinds{{"foundry", "laboratory", "hangar", "observatory"}};
 inline constexpr int station_places_most = 6;
 inline constexpr double module_iron_kg = 300.0, module_more_iron_kg = 150.0, module_heavy_kg = 24.0, module_make_s = 1800.0;
 inline constexpr double module_tow_s = 1800.0;             // the tug alone: slowly and carefully
 inline constexpr double foundry_share = 0.002;             // heavy metal a foundry finds in a kilogram of common rock
 inline constexpr double laboratory_gain = 0.5;             // programs, for each laboratory
 inline constexpr std::size_t hangar_berths = 2;            // freighters, for each hangar
+inline constexpr std::array<double, 4> observatory_share{{0.0, 0.5, 0.8, 1.0}};   // how well the sky is seen, by their number
 
 struct Station {
     std::vector<int> modules;        // of station_kinds, in the order of their places
@@ -27,6 +28,7 @@ struct Station {
     double tow_s{-1.0};              // the tug is at it alone since; below zero while it is not
     double foundry_kg{};             // heavy metal from common rock, all of it
     [[nodiscard]] int count(int kind) const { return static_cast<int>(std::count(modules.begin(), modules.end(), kind)); }
+    [[nodiscard]] double sky_share() const { return observatory_share[static_cast<std::size_t>(std::min(3, count(3)))]; }
     [[nodiscard]] int out() const { return static_cast<int>(modules.size()) + (adrift >= 0); }   // that were made
 };
 inline int station_kind(std::string_view id) {

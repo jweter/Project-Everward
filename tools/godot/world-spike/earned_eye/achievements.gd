@@ -36,7 +36,7 @@ const CAST := {
 const PROGRAMS := {"dig":["Better digging", "More ice and iron come up, every hour from now on."], "build":["Better building", "The dock makes everything sooner."],
 	"freight":["Better flying", "Every trip is shorter now."], "stores":["Deeper stores", "The dock has room for more."], "study":["Better thinking", "The next ideas come faster."]}
 ## What hangs on the station's boom (docs/STATION_MODULES_MK1.md).
-const MODULES := {"foundry":["Foundry", "Every load of plain rock now has a little heavy metal in it."], "laboratory":["Laboratory", "The control center thinks faster now."], "hangar":["Hangar", "There is room for two more freighters."]}
+const MODULES := {"foundry":["Foundry", "Every load of plain rock now has a little heavy metal in it."], "laboratory":["Laboratory", "The control center thinks faster now."], "hangar":["Hangar", "There is room for two more freighters."], "observatory":["Observatory", "You see the sky far better now."]}
 ## The heavy ship, part by part (docs/SHIPYARD_MK1.md).
 const YARD := {
 	"spine":["The ship's spine", "There is a keel in the sky, and it is yours."],
@@ -48,7 +48,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "child", "body", "new-ground"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.

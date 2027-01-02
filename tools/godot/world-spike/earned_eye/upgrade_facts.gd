@@ -75,6 +75,7 @@ const WORDS := {
 	"module-foundry":{"was":"Heavy metal had to be fetched from far away.", "now":"Your diggers' own rock gives some too.", "go":"Keep the diggers at work.", "show":"make", "label":"Where heavy metal comes from"},
 	"module-laboratory":{"was":"The center thought alone.", "now":"Each laboratory makes its programs come faster.", "go":"Give the center a program with K.", "show":"make", "label":"Who works things out"},
 	"module-hangar":{"was":"Every berth beside the dock was spoken for.", "now":"Two more freighters can live here.", "go":"Make a freighter for it.", "show":"work", "label":"Who does the hauling"},
+	"module-observatory":{"was":"The ship's own eye searched the sky.", "now":"A great mirror shows you where to look.", "go":"Search the sky with K.", "show":"reach", "label":"What you can see"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}

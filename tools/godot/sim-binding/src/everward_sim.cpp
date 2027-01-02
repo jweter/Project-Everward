@@ -2761,7 +2761,7 @@ Dictionary EverwardSim::get_works() const {
         q["modules"] = modules; q["adrift"] = name(t.adrift); q["tow_share"] = t.tow_s < 0.0 ? -1.0 : t.tow_s / module_tow_s; q["tow_s"] = module_tow_s;
         q["places"] = station_places(w.center.level); q["places_most"] = station_places_most; q["blockers"] = blockers;
         q["iron_kg"] = module_iron_at_kg(t.out() + 1); q["heavy_kg"] = module_heavy_kg; q["make_s"] = module_make_s / works_pace(w);
-        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["berths"] = static_cast<int64_t>(hangar_berths);
+        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["sky_share"] = t.sky_share(); q["berths"] = static_cast<int64_t>(hangar_berths);
         d["station"] = q;
     }
     const double quick = w.center.freight_gain();   // so that what is shown is real time

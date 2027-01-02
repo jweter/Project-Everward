@@ -36,6 +36,11 @@ int main() {
     w.center.level = 50; for (int i = 0; i < 3; ++i) w.station.modules.push_back(1);
     assert(works_blocker(w, "foundry", 1e6, 0.0) == "Every place on the boom is taken");
 
+    // Every observatory sees the sky better than the one before, and three see it as well as can be.
+    Station sky; double seen = 0.0; assert(sky.sky_share() == 0.0);
+    for (int i = 0; i < 3; ++i) {sky.modules.push_back(station_kind("observatory")); assert(sky.sky_share() > seen && station_valid(sky)); seen = sky.sky_share();}
+    assert(seen == 1.0); sky.modules.push_back(3); assert(sky.sky_share() == 1.0);
+
     // The tug by hand. Left alone it comes to rest; flown gently it latches; otherwise it is pushed off.
     Tug t; for (int i = 0; i < 400; ++i) assert(!tug_step_v1(t, 0.05));
     assert(t.speed_mps() == 0.0);
@@ -49,7 +54,7 @@ int main() {
     for (int i = 0; i < 6; ++i) {
         DockWorks f; f.center.level = 2; f.hauled_heavy_kg = 1000.0; f.station.modules = {0};
         assert(works_valid(f));
-        if (i == 0) f.station.modules = {3};
+        if (i == 0) f.station.modules = {4};
         if (i == 1) f.station.tow_s = 4.0;
         if (i == 2) {f.station.adrift = 1; f.station.tow_s = module_tow_s;}
         if (i == 3) f.station.foundry_kg = -1.0;

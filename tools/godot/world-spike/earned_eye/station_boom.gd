@@ -240,6 +240,63 @@ func _hangar(root: Node3D) -> void:
 	_part(root, light, _shine(WARM, 7.0))
 	_lamp(root, Vector3(0, 0, 2.9), WARM, 1.8, 5.5)
 
+## A white dome that turns with the sky, open along a slit, and in it a mirror looking out.
+func _observatory(root: Node3D) -> void:
+	var hull := Prime.Kit.new()
+	var iron := Prime.Kit.new()
+	var light := Prime.Kit.new()
+	_neck(iron)
+	hull.turned([Vector3(0.62, 0.55, 0), Vector3(1.40, 0.85, 1), Vector3(1.50, 1.05, 1), Vector3(1.50, 1.80, 1), Vector3(1.30, 1.88, 0)], 0.5, 64)
+	iron.turned([Vector3(1.49, 1.74, 0), Vector3(1.62, 1.78, 1), Vector3(1.62, 1.92, 1), Vector3(1.40, 1.96, 0)], 0.5, 64)
+	for k in range(12):
+		var a := TAU*(k + 0.5)/12.0
+		light.box(Vector3(cos(a)*1.505, sin(a)*1.505, 1.40), Vector3(0.03, 0.22, 0.12), Basis(Vector3.BACK, a), 0.5, 0.005)
+	iron.turned([Vector3(1.42, 1.93, 0), Vector3(0.02, 1.93, 0)], 0.5, 48)      # its floor
+	_part(root, hull, _pale())
+	_part(root, iron, _dark())
+	_part(root, light, _shine(COOL, 4.0))
+	var dome := Node3D.new()
+	dome.name = "Turning"
+	dome.position.z = 1.92
+	root.add_child(dome)
+	var skin := Prime.Kit.new()
+	var frame := Prime.Kit.new()
+	var tube := Prime.Kit.new()
+	var inside := Prime.Kit.new()
+	# Ribs close together make the shell. Two are left out where the slit is.
+	var wide := 0.40
+	for k in range(40):
+		var a := lerpf(wide, TAU - wide, k/39.0)
+		var rib: Array = []
+		for j in range(9):
+			var up := PI*0.5*j/9.6
+			rib.append(Vector3(cos(a)*cos(up), sin(a)*cos(up), sin(up))*1.44)
+		skin.pipe(rib, 0.125, 0.45, 8)
+	frame.turned([Vector3(0.50, 1.36, 0), Vector3(0.50, 1.46, 1), Vector3(0.30, 1.56, 1), Vector3(0.02, 1.59, 0)], 0.5, 32)
+	for side in [-1.0, 1.0]:     # the lips of the slit
+		var lip: Array = []
+		for j in range(13):
+			var up := PI*0.56*j/12.0
+			lip.append(Vector3(cos(up)*1.50, side*0.58, sin(up)*1.50))
+		frame.pipe(lip, 0.065, 0.6, 8)
+	# The telescope leans out through it.
+	var lean := Basis(Vector3.UP, 0.72)
+	var from := Vector3(-0.15, 0, 0.25)
+	var along := lean*Vector3.BACK
+	tube.frame = Transform3D(lean, from)
+	tube.turned([Vector3(0.02, -0.30, 0), Vector3(0.44, -0.26, 1), Vector3(0.50, -0.10, 1), Vector3(0.50, 1.75, 1), Vector3(0.45, 1.78, 1), Vector3(0.43, 0.30, 0)], 0.4, 40)
+	frame.pipe([from + along*0.4 + Vector3(0, -0.75, 0), from + along*0.4 + Vector3(0, 0.75, 0)], 0.09, 0.6, 10)
+	for side in [-1.0, 1.0]:
+		frame.pipe([from + along*0.4 + Vector3(0, side*0.72, 0), Vector3(0.1, side*0.9, 0.0)], 0.08, 0.6, 8)
+	inside.frame = Transform3D(lean, from)
+	inside.turned([Vector3(0.02, 1.02, 0), Vector3(0.43, 1.12, 0)], 0.5, 40)
+	_part(dome, skin, _pale())
+	_part(dome, frame, Prime.bronze())
+	_part(dome, tube, _dark())
+	_part(dome, inside, _shine(Color(0.45, 0.70, 1.0), 2.2))
+	turning.append(dome)
+	_lamp(root, Vector3(0, 0, 2.3), Color(0.55, 0.78, 1.0), 0.9, 3.5)
+
 func build(kind: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = kind.capitalize()
@@ -247,6 +304,7 @@ func build(kind: String) -> Node3D:
 		"foundry": _foundry(root)
 		"laboratory": _laboratory(root)
 		"hangar": _hangar(root)
+		"observatory": _observatory(root)
 	return root
 
 ## Small and square, with a jet at every corner. It holds the module by its far end.
@@ -323,7 +381,7 @@ func _lead(flown: Dictionary, next: int, ring_m: float) -> void:
 		hoop.visible = hoop.position.z < float((flown["at_m"] as Vector3).z) + 1.5
 
 func length() -> float:
-	return 4.25 if loose_kind == "laboratory" else 3.6
+	return 4.25 if loose_kind == "laboratory" else 4.1 if loose_kind == "observatory" else 3.6
 
 func follow(station: Dictionary, flown: Dictionary, asked: Vector3i, ring_m: float, delta: float) -> void:
 	clock += delta

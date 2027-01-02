@@ -36,7 +36,7 @@ static func find(host: Node, id: String) -> Dictionary:
 			out["whole"].append(host.launch_gear.sled)
 		"launch-tank": out = built(host.launch_gear.tank, "Launch tank")
 		"flyer": out = built(host.flyer, "Flyer")
-		"weld", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "center", "module-foundry", "module-laboratory", "module-hangar", "ear", "child", "body": out = _orbit(host, id)
+		"weld", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "ear", "child", "body": out = _orbit(host, id)
 		"mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5": return _mirrors(host, int(id.right(1)))
 		"yard-bot", "yard-spine", "yard-hold", "yard-port", "yard-starboard", "yard-cooler", "yard-refinery", "yard-bridge", "yard-engine": out = _orbit(host, id)
 		_:
@@ -190,7 +190,7 @@ static func _orbit(host: Node, id: String) -> Dictionary:
 		"factory": return built(works.hall, "Factory")
 		"silo": return added(works.hall, [works.silos[-1]], "Factory") if works.hall != null and not works.silos.is_empty() else {}
 		"center": return added(works.room, [works.room.parts[-1]], "Control center") if works.room != null and not works.room.parts.is_empty() else {}
-		"module-foundry", "module-laboratory", "module-hangar":
+		"module-foundry", "module-laboratory", "module-hangar", "module-observatory":
 			var at: int = works.boom.kinds.rfind(id.trim_prefix("module-")) if works.boom != null else -1
 			return built(works.boom.standing[at], id.trim_prefix("module-").capitalize()) if at >= 0 else {}
 		"ear": return built(works.dish, "Listening dish")

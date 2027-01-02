@@ -15,7 +15,8 @@ const PROGRAMS := {
 const MODULES := {
 	"foundry":["Foundry", "Melts the plain rock your diggers bring, and finds about 2 kg of heavy metal in every ton", Color(1.0, 0.52, 0.22)],
 	"laboratory":["Laboratory", "The control center works its programs out 50% faster", Color(0.45, 0.78, 1.0)],
-	"hangar":["Hangar", "Berths for 2 more freighters", Color(0.96, 0.80, 0.48)]}
+	"hangar":["Hangar", "Berths for 2 more freighters", Color(0.96, 0.80, 0.48)],
+	"observatory":["Observatory", "A great mirror that narrows down where to look for new worlds", Color(0.80, 0.72, 1.0)]}
 const NEW_ROOM := {1:"A room with windows over your dock. From it you can steer the workers you left at the crash site, and work out programs that make everything here better.",
 	2:"A crown of aerials. Programs can go two steps further, and the center can go on studying by itself.",
 	3:"A second deck. Programs can go two steps further.", 4:"Two workrooms on arms. Programs can go two steps further.", 5:"A tall mast with a scanner. Programs can go two steps further."}
@@ -35,6 +36,7 @@ var adrift_box: Control
 var adrift_line: Label
 var fly: Button
 var tow: Button
+var sky_go: Button               # opens the search of docs/NEW_WORLDS_MK1.md
 var modules := {}                # kind -> {count, go, wait, why}
 var programs_box: VBoxContainer
 var rows := {}                   # id -> {name, pips, now, go, wait, why, bar}
@@ -197,7 +199,22 @@ func _station(under: Node) -> void:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 8)
 		inside.add_child(line)
-		modules[kind] = {"count":count, "what":what, "go":_button(line, "", make_module.bind(kind)), "wait":_button(line, "Wait for it", wait_for.bind(kind)), "why":_label(line, "", "")}
+		modules[kind] = {"count":count, "what":what, "go":_button(line, "", make_module.bind(kind)), "wait":_button(line, "Wait for it", wait_for.bind(kind)), "why":_label(line, "", ""), "box":inside.get_parent()}
+		if kind == "observatory":
+			sky_go = _button(inside, "Search the sky", search_sky)
+			sky_go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+
+## What there is to know of worlds round the sun. Empty while nobody thinks of looking.
+func sky() -> Dictionary:
+	var out: Dictionary = host.sim.get_new_worlds() if host.sim.has_method("get_new_worlds") else {}
+	return out if out.get("open", false) else {}
+
+func search_sky() -> void:
+	close()
+	if host.new_world_desk.open_search():
+		return
+	open()
+	answer.text = String(sky().get("blocker", "The sky cannot be searched now")) + "."
 
 func make_module(kind: String) -> void:
 	if host.sim.make_at_dock(kind):
@@ -250,6 +267,13 @@ func _show_station(w: Dictionary, level: int) -> void:
 		row["why"].visible = not row["why"].text.is_empty()
 		row["why"].size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row["why"].add_theme_color_override("font_color", Look.ICE if busy else Look.AMBER)
+		if id == "observatory":
+			var heavens := sky()
+			var stays := String(heavens.get("blocker", ""))
+			row["box"].visible = not heavens.is_empty() or n > 0 or busy
+			sky_go.visible = n > 0 and not heavens.is_empty()
+			sky_go.disabled = not stays.is_empty()
+			sky_go.text = "Search the sky" if stays.is_empty() else "Search the sky: " + stays.left(1).to_lower() + stays.substr(1)
 
 func works() -> Dictionary:
 	return host.sim.get_works() if host.sim.has_method("get_works") else {}

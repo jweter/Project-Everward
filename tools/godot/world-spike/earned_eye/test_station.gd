@@ -156,6 +156,27 @@ func run() -> void:
 	var asked: Array = model.capture(eye.sim)["production"].filter(func(p): return p["kind"] == "freighter")
 	check(not asked.is_empty() and asked.all(func(p): return int(p["max"]) == room), "the Fleet page knows it too")
 	check(flight.DockWorks.Freighters.BERTHS.size() >= 20, "and every freighter has its own place to lie")
+	eye.terminal.menu.hide()
+
+	# An observatory, and the sky with it (docs/NEW_WORLDS_MK1.md).
+	check(eye.new_world_desk.better == 0.0, "the ship's own eye has no help")
+	raise()
+	make("observatory")
+	eye.sim.send_tug()
+	check(until(func(): return hub()["modules"].has("observatory")) and is_equal_approx(float(hub()["sky_share"]), 0.5), "the observatory stands")
+	eye.step(0.05)
+	eye.open_center()
+	eye.center_desk.refresh()
+	var search: Button = eye.center_desk.sky_go
+	check(search.is_visible_in_tree() and not search.disabled, "its desk opens the sky: " + search.text)
+	search.pressed.emit()
+	check(eye.new_world_desk.visible and eye.new_world_desk.searching and not eye.center_desk.visible, "the two pictures are there")
+	var ring: Vector3 = eye.new_world_desk.hint()
+	check(ring.z > 0.0, "and a circle shows where to look from the first moment")
+	eye.new_world_desk.sees_better(1.0)
+	check(eye.new_world_desk.hint().z < ring.z, "which more of them make smaller")
+	eye.new_world_desk.close()
+	check(eye.sim.load_json(eye.sim.save_json()) and hub()["modules"].size() == 4, "a save keeps it")
 	print("STATION_%s %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", checks, failed])
 	quit(0 if failed == 0 else 1)
 
