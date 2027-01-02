@@ -417,6 +417,131 @@ def fanfare_grand():
     x = band(11.5, n, [(1, .6, 45), (3, .85, 41), (5, .5, 43), (6, .6, 40), (7, 1, 45), (9, .6, 50), (10, 1.1, 45)], [(0, .95), (5, 1.95), (9, .95)], (150, 1100, 7, 7.6), .48)
     for m, s, d in ((57, 7, 7), (64, 7, 7), (69, 7, 7), (73, 7, 7)): put(x, choir(m, d * .48, 5, .25, 1.2, "ah", 5) * .55, s * .48)
     return x
+# ---------- the calmer ways to say it: no crowd, no clash ----------
+# They land where the horns land, 1.41 s (and 1.47, 3.39, 4.83 s for the great ones), because
+# the picture does too. Each has two short forms that take turns, and a long one.
+LAND, LANDS = 1.41, (1.47, 3.39, 4.83)
+def harp(m, d, v=.7):
+    """A plucked string: bright for a moment, then round."""
+    f = hz(m); t = T(d); r = rng(m + 400); x = np.zeros(len(t))
+    for k in range(1, 18):
+        if f * k > 9000: break
+        x += abs(np.sin(np.pi * k * .22)) / k ** (1.5 - .4 * v) * np.exp(-t * (.9 + .55 * k) * (f / 330) ** .4) * np.sin(TAU * f * k * (1 + .00006 * k * k) * t + r.uniform(0, .5))
+    return x * np.minimum(1, t / .003) * np.minimum(1, (d - t) / .25) * v
+def great_bell(m, d, v=1.0):
+    """One bell as tall as a person, struck with a soft log. Its partials beat slowly. It is cast
+    with a major third, as few bells are, so that it does not mourn."""
+    f = hz(m); t = T(d); r = rng(m + 600); out = np.zeros((len(t), 2))
+    for q, g, k in [(.5, .55, .28), (1, 1, .42), (1.25, .45, .7), (1.5, .28, .9), (2, .62, .8), (2.52, .2, 1.5), (3.01, .24, 1.8), (4.1, .13, 2.8), (5.4, .07, 4), (6.8, .04, 6)]:
+        for side, beat in ((-.5, -.35), (.5, .35)):
+            out += pan(g * np.exp(-t * k) * np.sin(TAU * (f * q + beat * q ** .5) * t + r.uniform(0, 6)), side) * .5
+    knock = lp(r.standard_normal(len(t)), 500) * np.exp(-t * 30) * .5
+    return (out + pan(knock, 0)) * (np.minimum(1, t / .009) * np.minimum(1, (d - t) / .8))[:, None] * .3 * v
+def pad(m, d, rise, fall, seed=0, top=2600):
+    """A wide, slow tone that opens as it rises."""
+    f = hz(m); t = T(d + fall); n = len(t); out = np.zeros((n, 2)); r = rng(m * 13 + seed)
+    e = np.sin(np.clip(t / rise, 0, 1) * np.pi / 2) ** 2 * np.where(t < d, 1, np.cos(np.clip((t - d) / fall, 0, 1) * np.pi / 2) ** 2)
+    for v in range(5):
+        ph = TAU * np.cumsum(f * (1 + r.uniform(-.004, .004) + .0012 * drift(n, .7, m * 5 + v + seed))) / SR + r.uniform(0, 6)
+        x = sum(np.sin(k * ph) / k / (1 + (f * k / (top * (.15 + .85 * e))) ** 2) for k in range(1, int(min(20, 8000 / f)) + 1))
+        out += pan(x * e, -.9 + .45 * v)
+    return out * .12
+def air(secs, peak, g=1.0, seed=0):
+    """Breath that gathers until the moment, and lets go."""
+    t = T(secs); w = rng(seed + 850).standard_normal((len(t), 2))
+    e = np.where(t < peak, (t / peak) ** 2.6, np.exp(-(t - peak) * 2.2)) * np.minimum(1, (secs - t) / .2)
+    return bp(w, 500, 5200) * e[:, None] * .1 * g
+def hall(L, parts, secs=3.0, wet=.4, bright=6500):
+    """parts: (the moment it starts, the sound, how loud); room for all of them."""
+    x = np.zeros((int(L * SR), 2))
+    for at, s, g in parts: put(x, (pan(s, 0) if s.ndim == 1 else s) * g, max(0, at))
+    return room(x, secs, wet, bright, .025)
+def warm(which):
+    """Horns alone, played softly in a large hall, over low strings."""
+    def horns(at, notes, d, g): return [(at, brass(m, d, g, i, 3, "horn" if m >= 52 else "trombone", .5), .95) for i, m in enumerate(notes)]
+    if which < 2:
+        call = [(0, (57, 64), .42), (.46, (59, 66), .42), (.92, (61, 69), .44)] if which == 0 else [(0, (62, 66), .66), (.7, (61, 69), .3), (1.05, (64, 71), .32)]
+        p = [q for at, c, d in call for q in horns(at, c, d, .55)]
+        p += horns(LAND, (45, 57, 64, 69, 73) if which == 0 else (50, 57, 62, 66, 74), 2.6, .68) + [(LAND, timpani(45 if which == 0 else 50, .5), .8)]
+        p += [(LAND - .25, bow(m, 2.9, 7, .3, 1.5, .5, 4), .5) for m in ((57, 64, 73, 76) if which == 0 else (50, 62, 69, 78))]
+        return hall(6.4, p, 2.8, .42, 5500)
+    p = horns(0, (57, 64), .45, .5) + horns(.5, (59, 66), .45, .52) + horns(1, (61, 69), .44, .56)
+    p += horns(LANDS[0], (50, 57, 66, 74), .9, .64) + horns(2.43, (52, 59, 68, 76), .92, .66) + horns(LANDS[1], (54, 61, 69, 78), .9, .7) + horns(4.35, (52, 59, 68, 76), .4, .5)
+    p += horns(LANDS[2], (45, 52, 57, 64, 69, 73, 76, 81), 3.6, .95) + [(at, timpani(m, g), .8) for at, m, g in ((LANDS[0], 50, .7), (LANDS[1], 42, .8), (LANDS[2], 45, 1.1))]
+    for at, c, d in ((LANDS[0] - .2, (50, 62, 69), 1.9), (LANDS[1] - .2, (54, 61, 69), 1.4), (LANDS[2] - .25, (57, 64, 73, 76, 81), 4.2)): p += [(at, bow(m, d, 8, .3, 1.5, .6, 4), .5) for m in c]
+    return hall(10.5, p, 3.2, .42, 5800)
+def touch(at, notes, g):
+    """What gives a soft chord its moment: a drum under it and plucked strings on it."""
+    return [(at, timpani(notes[0] if notes[0] < 52 else notes[0] - 12, .75 * g), 1)] + [(at + .012 * i, pan(harp(m, 2.4, .8), -.4 + .8 * i / len(notes)), .7 * g) for i, m in enumerate(notes)]
+def strings(which):
+    """A string section and voices that swell up into the light."""
+    if which < 2:
+        a, b = (((50, 57, 62, 66), (45, 57, 64, 69, 73, 76)), ((53, 57, 60, 69), (50, 57, 62, 66, 69, 78)))[which]
+        p = [(0, bow(m, LAND - .1, 1, 1.2, .5, .7, 5), .8) for m in a] + [(LAND - .3, bow(m, 2.9, 2, .32, 1.9, 1.1, 5), .8) for m in b]
+        p += [(LAND - .35, choir(m, 2.8, 3, .4, 2, "ah", 5), .75) for m in b[-3:]] + [(LAND - .25, sub(b[0] - 12, 2.2, .25, 1.6), .6)]
+        p += touch(LAND, b, .9)
+        p += up_notes(LAND, .15, (b[-1] - 12, b[-1] - 5, b[-1]), .4)
+        return hall(6.4, p, 3.4, .45, 6500)
+    ch = [(0, (57, 64, 69), LANDS[0]), (LANDS[0], (50, 57, 66, 74), 1.92), (LANDS[1], (54, 61, 69, 78), 1.44), (LANDS[2], (45, 57, 64, 69, 73, 76, 81), 3.6)]
+    p = []
+    for i, (at, c, d) in enumerate(ch):
+        s = max(0, at - .3); k = (.65, .75, .85, 1)[i]
+        p += [(s, bow(m, d, 10 + i, .9 if i == 0 else .34, .7 if i < 3 else 2, .6 + .2 * i, 5), .8 * k) for m in c] + [(s, choir(m, d, 20 + i, .9 if i == 0 else .4, .7 if i < 3 else 2.2, "oo" if i < 2 else "ah", 5), .7 * k) for m in c[-2:]]
+        if i: p += touch(at, c, (.6, .7, 1.1)[i - 1]) + [(at - .25, sub(c[0] - 12 if c[0] > 47 else c[0], d - .2, .25, .8), .6 * k)]
+    return hall(10.5, p + up_notes(LANDS[2], .15, (69, 76, 81), .4), 3.8, .48, 6500)
+def up_notes(land, step, notes, g):
+    """Small glass notes that arrive at the moment, and one after it."""
+    return [(land - step * (len(notes) - 1 - i), pan(glass(m + 12, 1.6), -.4 + .8 * i / max(1, len(notes) - 1)), g * (.7 + .3 * i / max(1, len(notes) - 1))) for i, m in enumerate(notes)]
+def grand_piano(which):
+    """A piano that climbs, opens its hands, and has strings held under it."""
+    def run(land, step, notes, v): return [(land - step * (len(notes) - i), pan(piano(m, 1.6, v * (.7 + .3 * i / len(notes))), -.35 + .7 * i / len(notes)), .9) for i, m in enumerate(notes)]
+    def open_hands(at, notes, d, v): return [(at + .012 * i, pan(piano(m, d, v), -.4 + .8 * i / len(notes)), .9) for i, m in enumerate(notes)]
+    if which < 2:
+        r, c, after = (((57, 61, 64, 69, 73, 76), (45, 52, 61, 69, 76, 81), (85, 88)), ((50, 57, 62, 66, 69, 74), (50, 57, 66, 74, 78, 81), (86, 90)))[which]
+        p = run(LAND, .19, r, .62) + open_hands(LAND, c, 3.2, .85) + [(LAND + .5 + .34 * i, pan(piano(m, 2.4, .5), .35), .8) for i, m in enumerate(after)]
+        p += [(LAND - .3, bow(m, 2.8, 4, .5, 1.9, .5, 4), .42) for m in c[1:5]]
+        return hall(6.4, p, 3.0, .36, 6000)
+    p = run(LANDS[0], .19, (57, 61, 64, 69, 73, 76), .6) + open_hands(LANDS[0], (50, 57, 66, 74), 1.9, .72)
+    p += [(LANDS[0] + .48 * i, pan(piano(m, 1.4, .62), .2), .9) for i, m in ((1, 78), (2, 76), (3, 74))] + open_hands(LANDS[1], (42, 54, 61, 69, 78), 1.4, .78)
+    p += run(LANDS[2], .12, (66, 69, 73, 76, 78, 80), .62) + open_hands(LANDS[2], (33, 45, 52, 61, 69, 76, 81), 4.2, .95) + [(LANDS[2] + .6 + .36 * i, pan(piano(m, 3, .5), .35), .8) for i, m in enumerate((85, 88, 93))]
+    for at, c, d in ((LANDS[0] - .25, (50, 57, 66), 1.9), (LANDS[1] - .25, (54, 61, 69), 1.4), (LANDS[2] - .3, (57, 64, 73, 76), 3.9)): p += [(at, bow(m, d, 5, .4, 1.6, .6, 4), .45) for m in c]
+    return hall(10.5, p, 3.4, .38, 6000)
+def harp_glass(which):
+    """A harp swept upwards, and glass where it arrives."""
+    def sweep_up(land, notes, step, g): return [(land - step * (len(notes) - i) * (1 + .018 * (len(notes) - i)), pan(harp(m, 2.6, .45 + .35 * i / len(notes)), -.7 + 1.4 * i / len(notes)), g) for i, m in enumerate(notes)]
+    def arrive(at, notes, g, d=2.6): return [(at + .018 * i, pan(harp(m, 3.6, .9), -.4 + .2 * i), .9 * g) for i, m in enumerate(notes)] + [(at + .02, pan(glass(m + 12, d), .5 - .5 * i), .5 * g) for i, m in enumerate(notes[-3:])]
+    scale = [45 + o + s for o in (0, 12, 24, 36) for s in (0, 2, 4, 7, 9)]          # A, and no note that could sound wrong
+    if which < 2:
+        s, c = ((scale[4:18], (45, 57, 64, 73, 76, 81)), ([m + 5 for m in scale[2:16]], (50, 57, 66, 69, 78, 81)))[which]
+        p = sweep_up(LAND, s, .068, .75) + arrive(LAND, c, 1) + [(LAND + .55 + .3 * i, pan(glass(m, 2.2), -.5 + .5 * i), .32) for i, m in enumerate((c[-2] + 12, c[-1] + 12, c[-1] + 19))]
+        p += [(LAND - .4, choir(m, 2.6, 6, .7, 2.2, "oo", 5), .42) for m in c[1:4]]
+        return hall(6.4, p, 3.4, .42, 7500)
+    p = sweep_up(LANDS[0], scale[2:15], .07, .7) + arrive(LANDS[0], (50, 57, 66, 74), .8, 1.6) + sweep_up(LANDS[1], [m + 5 for m in scale[6:16]], .07, .6) + arrive(LANDS[1], (54, 61, 69, 78), .85, 1.4)
+    p += sweep_up(LANDS[2], scale[3:20], .062, .75) + arrive(LANDS[2], (45, 52, 57, 64, 73, 76, 81), 1.1, 3.6) + [(LANDS[2] + .6 + .32 * i, pan(glass(m, 3), -.6 + .4 * i), .32) for i, m in enumerate((88, 93, 97, 100))]
+    for at, c, d in ((LANDS[0] - .4, (57, 62), 1.9), (LANDS[1] - .4, (57, 61), 1.4), (LANDS[2] - .4, (57, 64, 69, 73), 3.8)): p += [(at, choir(m, d, 9, .6, 2, "oo", 5), .42) for m in c]
+    return hall(10.5, p, 3.8, .44, 7500)
+def deep(which):
+    """A door opening on the dark: breath, a low wave, and wide slow light."""
+    def wave(at, m, g): return (at, pulse(m, 1.5 * g) + 0, 1.0)
+    def stars(at, notes, g, gap=.23): return [(at + gap * i, pan(glass(m, 2.4, 2), (-.7, .6, -.3, .8, 0)[i % 5]), g * .86 ** i) for i, m in enumerate(notes)]
+    if which < 2:
+        lo, c, s = ((33, (45, 52, 61, 64, 71), (88, 85, 92, 95)), (38, (50, 57, 64, 66, 73), (90, 85, 93, 97)))[which]
+        p = [(0, air(3.2, LAND, 1.2, which), 1), wave(LAND, lo, .9), (LAND - .3, sub(lo, 2.8, .3, 1.8), 1)]
+        p += [(.1, pad(m, 1.2, 1.3, .5, 1, 900), .5) for m in c[:2]] + [(LAND - .35, pad(m, 2.7, .38, 2.2, 2), .62) for m in c] + stars(LAND + .05, s, .3)
+        return hall(6.4, p, 4.2, .5, 7000)
+    p = [(0, air(2.6, LANDS[0], .9, 3), 1), (LANDS[1] - 1.3, air(2.4, 1.3, .9, 4), 1), (LANDS[2] - 1.2, air(3.4, 1.2, 1.3, 5), 1)]
+    for at, lo, c, d, g in ((LANDS[0], 38, (50, 57, 64, 66), 1.9, .75), (LANDS[1], 30, (54, 57, 61, 69), 1.4, .85), (LANDS[2], 33, (45, 52, 59, 61, 64, 73, 76), 3.7, 1.0)):
+        p += [wave(at, lo, g), (at - .3, sub(lo, d, .3, 1.4), g)] + [(at - .35, pad(m, d, .4, 1.0 if d < 3 else 2.4, 6), .6 * g) for m in c]
+    p += [(.1, pad(m, 1.2, 1.3, .5, 1, 900), .5) for m in (45, 52)] + stars(LANDS[0] + .1, (88, 90, 85), .24) + stars(LANDS[1] + .1, (85, 93), .26) + stars(LANDS[2] + .05, (88, 92, 95, 97, 100), .3)
+    return hall(10.5, p, 4.8, .52, 7000)
+def one_bell(which):
+    """The quietest: a single great bell, and the air it leaves ringing."""
+    if which < 2:
+        m = (45, 50)[which]
+        return hall(6.4, [(LAND - .9, pad(m + 12, .9, .9, 1.6, 3, 800), .4), (LAND, great_bell(m, 4.9, 1), 1), (LAND + .02, pan(glass(m + 31, 3), .2), .16)], 4.5, .4, 5000)
+    p = [(LANDS[0], great_bell(50, 4, .7), 1), (LANDS[1], great_bell(54, 4, .78), 1), (LANDS[2], great_bell(45, 5.6, 1.1), 1), (LANDS[2], great_bell(57, 5.4, .45), 1), (LANDS[2] + .02, pan(glass(76, 4), .2), .2)]
+    return hall(10.5, p + [(LANDS[0] - .9, pad(57, 6.5, 2, 2.5, 3, 900), .3), (LANDS[2] - .4, choir(57, 3.4, 4, .8, 2.4, "oo", 5), .3), (LANDS[2] - .4, choir(64, 3.4, 4, .8, 2.4, "oo", 5), .26)], 5, .42, 5000)
+CALM = {"warm": (warm, -18), "strings": (strings, -18), "piano": (grand_piano, -18), "harp": (harp_glass, -19), "deep": (deep, -18), "bell": (one_bell, -20)}
 # name: [maker, loudness in LUFS (None: peak at 0.5), kind]
 SOUNDS = {
     "drill": [lambda: drill(False), -20, "loop"], "cutter": [lambda: drill(True), -20, "loop"],
@@ -430,6 +555,9 @@ SOUNDS = {
     "music_workshop": [workshop, -19, "music"], "music_cello": [cello, -19, "music"], "music_lanterns": [lanterns, -20, "music"],
     "fanfare_1": [fanfare_1, -16, "once"], "fanfare_2": [fanfare_2, -16, "once"], "fanfare_3": [fanfare_3, -16, "once"], "fanfare_grand": [fanfare_grand, -15, "once"],
 }
+for _name, (_make, _loud) in CALM.items():
+    for _which, _form in enumerate(("1", "2", "grand")):
+        SOUNDS[f"fanfare_{_name}_{_form}"] = [lambda make=_make, which=_which: make(which), _loud + (_form == "grand"), "once"]
 def loud(x):
     """Gated loudness, close to LUFS."""
     y = hp(x, 60); y = y + .58 * hp(y, 1700); p = np.array([(y[i:i + 19200] ** 2).mean(0).sum() for i in range(0, max(1, len(y) - 19200), 4800)]) + 1e-12
