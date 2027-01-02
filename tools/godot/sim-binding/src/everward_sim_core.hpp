@@ -5119,7 +5119,8 @@ public:
         if (!latched_) return !docking_ && gas<=tow_empty_kg;
         if (!ship_ || !ship_home() || !voyage_.home() || voyage_.under_way()) return false;   // farther out the dock sends gas
         if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0 || (dock_.done() && beside_rock())) return false;
-        return gas+hauler_.gas_kg<rock_trip_tank_kg+1.0;   // not enough for one trip to the rock
+        // Not enough for one trip to the rock. What is in the hauler only counts beside it: the ship cannot fly there on that.
+        return gas+(beside_rock() ? hauler_.gas_kg : 0.0)<rock_trip_tank_kg+1.0;
     }
     bool call_tow() {
         if (!adrift()) return false;
@@ -7139,6 +7140,18 @@ public:
             }
         }
     }
+    // Nothing solid lets the ship in, under its own jets or in tow: a save from inside one is refused.
+    // Returns how hard it struck, or 0.
+    double keep_ship_outside() {
+        double hardest=0.0;
+        const auto knock=[&](double hit) {if (hit>0.0) {stern_bump_mps_=hit; hardest=std::max(hardest,hit);}};
+        knock(place_contact_v1(*ship_,voyage_.at));
+        if (voyage_.at<0) knock(dock_contact_v1(*ship_,dock_standing(dock_)));
+        if (voyage_.at<0 && works_.yard.paid(yard_bot)) knock(yard_contact_v1(*ship_));
+        if (voyage_.at<0) for (const auto& o : works_.yard.ships) if (!o.towed()) knock(frame_contact_v1(*ship_,[&](const FlightState& x) {return probe_own_touch(x,o.at,o.shape);}));
+        if (legacy_ && voyage_.home()) knock(legacy_contact_v1(*ship_,legacy_->at));
+        return hardest;
+    }
     void advance_ship() {
         const double tank=inventory_kg(propellant_lot);
         if (!ship_) {ship_=whole_home(tank); flight_command_={};}
@@ -7168,7 +7181,10 @@ public:
         }
         if (towing()) {
             tow_s_+=flight_step_s; flight_gas_kgps_=0.0;
-            if (!tow_to_rock_v1(*ship_,tow_fast_,dock_.print_s>0.0 ? tow_dock_m : tow_rock_m)) return;
+            if (!tow_to_rock_v1(*ship_,tow_fast_,dock_.print_s>0.0 ? tow_dock_m : tow_rock_m)) {
+                if (keep_ship_outside()>0.0 && place_gap_m(*ship_,voyage_.at)>rock_haul_m) tow_round_v1(*ship_);
+                return;
+            }
             tow_s_=0.0; rock_found_=true;
             if (voyage_.any()) voyage_.reached=true;
             // It had its hold full of rock by then, and the ice in it is gas to go on with.
@@ -7179,11 +7195,7 @@ public:
         const FlightCommand still{{},{},true};
         ship_=ship_held() ? hauler_.cargo=="rock" || (!hauler_.ordered && hauler_.state=="docked") ? flight_step_v1(*ship_,still,flight_schemes[1],dry,nullptr,whole_craft) : whole_level_step_v1(*ship_,dry) : flight_step_v1(*ship_,s.computation_operational?flight_command_:FlightCommand{},
             s.computation_operational?flight_scheme():flight_schemes[0],dry,nullptr,ring_holds_ ? ring_craft(ship_craft()) : ship_craft());
-        if (const double hit=place_contact_v1(*ship_,voyage_.at); hit>0.0) stern_bump_mps_=hit;
-        if (voyage_.at<0) if (const double hit=dock_contact_v1(*ship_,dock_standing(dock_)); hit>0.0) stern_bump_mps_=hit;
-        if (voyage_.at<0 && works_.yard.paid(yard_bot)) if (const double hit=yard_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
-        if (voyage_.at<0) for (const auto& o : works_.yard.ships) if (!o.towed()) if (const double hit=frame_contact_v1(*ship_,[&](const FlightState& x) {return probe_own_touch(x,o.at,o.shape);}); hit>0.0) stern_bump_mps_=hit;
-        if (legacy_ && voyage_.home()) if (const double hit=legacy_contact_v1(*ship_,legacy_->at); hit>0.0) stern_bump_mps_=hit;
+        keep_ship_outside();
         if (voyage_.at==wreck_place) {
             if (const double hit=wreck_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
             wrecks_step_v1(wrecks_,wreck_lamp_,*ship_,flight_step_s);

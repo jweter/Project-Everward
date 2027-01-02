@@ -37,6 +37,9 @@ seconds; 7 m in front of the break; 13 m from a bare rock and 34 m from one with
 
 ## Limits
 
+- In tow the ship still cannot go through the rock, the dock, the yard, other ships or the body left behind. When it
+  knocks against one on the way it gets a push to the side and goes round. Away from the rock, gas in the hauler's own
+  tank does not count: the ship cannot fly on it.
 - The tow is not in a save: a game saved in tow goes on adrift, and H calls the hauler again.
 - The hauler is not drawn while it tows. Its push is not charged to any tank.
 

@@ -35,6 +35,14 @@ inline bool tow_to_break_v1(FlightState& s, double fast) {
     tow_push_v1(s, way, fast);
     return false;
 }
+// It knocked against something on the way to the rock: a push to the side, always the same one, takes it round.
+inline void tow_round_v1(FlightState& s) {
+    const double x = rock_centre_m[0] - s.position_m[0], y = rock_centre_m[1] - s.position_m[1], z = rock_centre_m[2] - s.position_m[2];
+    // Square to the way, and as near to straight up as that gets; right above or below the rock, along x.
+    const double far = std::max(std::hypot(x, y, z), 1e-9), flat = std::hypot(x, y);
+    const std::array<double, 3> side = flat > 0.05 * far ? std::array<double, 3>{-x * z / (flat * far), -y * z / (flat * far), flat / far} : std::array<double, 3>{1.0, 0.0, 0.0};
+    for (std::size_t i = 0; i < 3; ++i) s.velocity_mps[i] += 2.0 * side[i];
+}
 // One step toward the rock. True once it lies still beside it.
 inline bool tow_to_rock_v1(FlightState& s, double fast, double gap_m) {
     const double left = rock_gap_m(s) - gap_m;

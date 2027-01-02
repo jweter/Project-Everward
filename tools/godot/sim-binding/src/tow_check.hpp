@@ -55,22 +55,37 @@ inline void check_tow_to_rock(const std::string& welded) {
     using namespace everward::simulation;
     using everward::binding::SimCore;
     int longest = 0;
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 6; ++k) {
         SimCore first; assert(first.load_json(welded) && first.advance_ticks(1000000) && first.ship());
         auto g = deserialize_save_game(first.save_json()); auto& p = g.probes[0]; auto& o = *p.orbit;
         if (k == 1) {o.ship->position_m = {-3000.0, 2000.0, 500.0}; o.ship->velocity_mps = {-12.0, 4.0, 0.0};}
         if (k == 2) o.ship->position_m = {150.0, -1400.0, 96.0};
         if (k == 3) o.ship->position_m = {200.0, -905.0, 96.0};   // beside it, and no gas to send the hauler
-        leave_gas(p, k == 2 ? 3.0 : 0.0); o.hauler.gas_kg = 0.0;
+        if (k == 4) {o.ship->position_m = {rock_centre_m[0] + 100.0, rock_centre_m[1], rock_centre_m[2]}; o.ship->velocity_mps = {-10.0, 0.0, 0.0};}   // coasting right at it
+        if (k == 5) o.ship->position_m = {-500.0, -905.0, 96.0};   // only the hauler has gas, which the ship cannot burn
+        leave_gas(p, k == 2 ? 3.0 : 0.0); o.hauler.gas_kg = k == 5 ? 8.0 : 0.0;
         SimCore s; assert(s.load_json(serialize_save_game(g)));
         assert(!s.hauler_blocker("rock").empty() && s.adrift() && s.call_tow() && s.towing());
         int seconds = 0;
-        while (s.towing() && seconds < 400) {assert(s.advance_ticks(1000000)); ++seconds;}
-        assert(!s.towing() && s.beside_rock() && s.rock_found());
+        while (s.towing() && seconds < 400) {
+            assert(s.advance_ticks(1000000)); ++seconds;
+            SimCore kept; if (!kept.load_json(s.save_json())) {std::fprintf(stderr, "TOW %d: a save after %d s does not load\n", k, seconds); std::abort();}
+        }
+        if (s.towing()) {std::fprintf(stderr, "TOW %d: never arrives\n", k); std::abort();}
+        assert(s.beside_rock() && s.rock_found());
         longest = std::max(longest, seconds);
         assert(s.advance_ticks(60000000) && s.hauler_blocker("rock").empty() && !s.adrift() && s.iron_kg() > 0.0);
         SimCore again; assert(again.load_json(s.save_json()) && again.beside_rock());
         assert(s.send_hauler("rock", false));
+    }
+    // The body the player left behind lies right across the way: round it, and not stuck on it.
+    for (const double side : {0.0, 1.0}) {
+        FlightState old; old.position_m = {rock_centre_m[0] + 150.0, rock_centre_m[1], rock_centre_m[2]};
+        FlightState ship = old; ship.position_m[0] += 150.0; ship.position_m[1] += side;
+        int steps = 0; bool met = false;
+        for (; steps < static_cast<int>(400.0 / flight_step_s) && !tow_to_rock_v1(ship, 5.0, tow_dock_m); ++steps)
+            if (legacy_contact_v1(ship, old) > 0.0) {met = true; tow_round_v1(ship);}
+        if (!met || rock_gap_m(ship) > rock_haul_m) {std::fprintf(stderr, "TOW: stuck on the old body, met %d, %.0f m off\n", met, rock_gap_m(ship)); std::abort();}
     }
     std::printf("TOW_TO_ROCK_PASS at most %d s\n", longest);
 }
