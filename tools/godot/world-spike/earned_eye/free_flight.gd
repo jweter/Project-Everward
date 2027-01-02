@@ -10,6 +10,7 @@ const SpaceRock := preload("res://earned_eye/space_rock.gd")
 const DiggerWheel := preload("res://earned_eye/digger_wheel.gd")
 const TugWheel := preload("res://earned_eye/tug_wheel.gd")
 const SpaceDock := preload("res://earned_eye/space_dock.gd")
+const StarBelt := preload("res://earned_eye/star_belt.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const Successor := preload("res://earned_eye/successor.gd")
 const Shipyard := preload("res://earned_eye/shipyard.gd")
@@ -75,6 +76,7 @@ var arriving := 0.0               # seconds left of the first look out of the ne
 var told := false                 # and has read what happened
 var in_ring := false              # not out of the dock yet
 var closer := false               # through the better eye, close up
+var belt: StarBelt
 var workers: Node3D              # what the finished dock makes
 var fire: MainEngine                # the main engine, once it is mended
 var lit_s := 0.0                  # seconds it has burned since the game was loaded
@@ -577,6 +579,15 @@ func _dress() -> void:
 		blink = BLINK_S if moving_in else 0.0
 	moving_in = false
 
+## What your mirrors round the sun look like from here.
+func _belt() -> void:
+	var share := float(works["station"]["sun"]["swarm"]["share"])
+	if belt == null and share > 0.0:
+		belt = StarBelt.new()
+		add_child(belt)
+	if belt != null:
+		belt.follow(share, sun(), marks.host.camera)
+
 ## The player looks out of the new body, or out of the old one.
 func _go_into(new_one: bool) -> void:
 	aft = skin.body if new_one else old_aft
@@ -745,6 +756,7 @@ func _show_works(delta: float) -> void:
 	if wheel.driving():
 		workers.newest = wheel.which()
 	workers.follow(works, marks.host.sim, sun(), dock, rock, building, delta)
+	_belt()
 	if marks.host.new_world_desk != null:      # an observatory shows where to look, however the search is opened
 		marks.host.new_world_desk.sees_better(float(works["station"]["sky_share"]))
 	var seen := DockWorks.seen(works)

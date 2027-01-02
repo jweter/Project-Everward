@@ -4,7 +4,7 @@ extends RefCounted
 ## Do not read get_family(): it includes knowledge not yet delivered to the player.
 const NAMES := {"ahead":"Snow heap", "low":"Bare stone", "high":"Great rock", "steep":"Iron splinter"}
 const BUILDS := {"digger":"digger", "survey":"survey probe", "freighter":"freighter", "engine":"main engine", "factory":"factory hall", "silo":"store room", "ear":"listening dish",
-	"center":"control center", "foundry":"foundry", "laboratory":"laboratory", "hangar":"hangar", "observatory":"observatory", "receiver":"sun station"}
+	"center":"control center", "foundry":"foundry", "laboratory":"laboratory", "hangar":"hangar", "observatory":"observatory", "receiver":"sun station", "seed":"seed for the sun"}
 const DIG := {"both":"Ice and iron", "ice":"Ice first", "iron":"Iron first"}
 
 static func _read(sim: Object, method: String) -> Dictionary:

@@ -45,9 +45,9 @@ int main() {
     DockWorks f = off; f.freighters.push_back({});
     assert(works_valid(f) && !freight_blocker(f, 0, 3).empty() && freight_blocker(f, 0, 0).empty() && !freight_blocker(f, 1, 0).empty() && !freight_blocker(f, 0, 9).empty());
     assert(!freight_order(f, 0, 3) && freight_order(f, 0, 0) && f.freighters[0].bound == 0);
-    freight_step_v1(f, d, 1.0); assert(f.freighters[0].leg == FreightLeg::home && freight_keep_gas_kg(f) == freight_fuel_kg);   // no fuel, no trip
+    freight_step_v1(f, d, 1.0); assert(f.freighters[0].leg == FreightLeg::home && freight_keep_gas_kg(f, d) == freight_fuel_kg);   // no fuel, no trip
     d.gas_kg = 25.0; freight_step_v1(f, d, 1.0);
-    assert(f.freighters[0].leg == FreightLeg::out && std::abs(d.gas_kg - 5.0) < 1e-12 && freight_keep_gas_kg(f) == 0.0);
+    assert(f.freighters[0].leg == FreightLeg::out && std::abs(d.gas_kg - 5.0) < 1e-12 && freight_keep_gas_kg(f, d) == 0.0);
     double trip = 0.0; while (freight_trips(f) == 0) {freight_step_v1(f, d, 1.0); trip += 1.0; assert(works_valid(f) && trip < 1e5);}
     assert(std::abs(trip - freight_trip_s(0)) < 2.0 && std::abs(d.gas_kg - 5.0 - 0.62 * freight_load_kg) < 1e-9 && std::abs(d.iron_kg - 0.08 * freight_load_kg) < 1e-9 && f.heavy_kg() == 0.0);
     // It goes on until it is told to rest, and finishes the trip it is on.

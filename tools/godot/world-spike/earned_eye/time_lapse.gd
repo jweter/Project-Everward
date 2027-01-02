@@ -124,12 +124,32 @@ func start_for(what: String) -> bool:
 	if not start():
 		return false
 	asked = what
+	star = _star()
+	list = _list()
 	return true
+
+## What the player waits for at the star (docs/STAR_SWARM_MK1.md): a seed made, one arrived, a stone used up.
+var star: Array = []
+func _star() -> Array:
+	var far: Dictionary = host.swarm_desk.swarm() if host.get("swarm_desk") != null else {}
+	if far.is_empty():
+		return []
+	return [far["seed"], far["stones"].filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size(), far["stones"].filter(func(s): return s.get("done", false)).size()]
+
+## And for the build list (docs/BUILD_LIST_MK1.md): what is left, and whether it needs the player.
+var list: Dictionary = {}
+func _list() -> Dictionary:
+	var works: Dictionary = host.sim.get_works()
+	if not works.has("build_list"):
+		return {}
+	return {"left":works["build_list"]["items"].size(), "making":String(works["making"]), "adrift":String(works["station"]["adrift"]) != "" and float(works["station"]["tow_share"]) < 0.0, "says":host.plan_desk.doing(works)}
 
 func _still_short(what: String) -> bool:
 	var works: Dictionary = host.sim.get_works()
 	if what == "center":
 		return not String(works["center_blocker"]).is_empty()
+	if what == "seed":
+		return not String(works["station"]["sun"]["swarm"]["blocker"]).is_empty()
 	if what in works["station"]["blockers"]:
 		return not String(works["station"]["blockers"][what]).is_empty()
 	return works["center"]["programs"].any(func(p): return p["id"] == what and not String(p["blocker"]).is_empty())
@@ -277,11 +297,11 @@ func _sight_in_s() -> float:
 	return float(way["left_s"]) - float(way["seen_s"])
 
 func top_rate() -> float:
-	if voyaging or relief:
+	if voyaging or relief or asked in ["sun", "list"]:
 		return HAUL_RATE
 	if yarding != "" and towing == "" and not digging and making == "" and wanting == "":
 		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))
-	if listing or short or making in ["center", "foundry", "laboratory", "hangar", "observatory", "receiver"] or towing != "" and making == "":
+	if listing or short or making in ["center", "foundry", "laboratory", "hangar", "observatory", "receiver", "seed"] or towing != "" and making == "":
 		return HAUL_RATE
 	if listening and asked == "" and not (digging or building or growing or making != "" or wanting != ""):
 		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))
@@ -316,6 +336,24 @@ func step(delta: float) -> bool:
 			stop("There it is.")
 		elif relief and float(host.sim.get_voyage()["relief_s"]) <= 0.0:
 			stop("The gas from your dock is on board.")
+		elif energy <= RESERVE_J:
+			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
+		return true
+	if asked == "sun":
+		var now := _star()
+		if now != star:
+			stop("The seed is ready at the dock." if now[0] and not star[0] else "The seed is there, and unfolds its first yard." if int(now[1]) > int(star[1]) else "All of that stone is used up.")
+		elif energy <= RESERVE_J:
+			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
+		return true
+	if asked == "list":
+		var so := _list()
+		if so["adrift"]:
+			stop("It is out of the dock. K: bring it to its place.")
+		elif so["left"] == 0 and so["making"] == "":
+			stop("Everything on your build list is made.")
+		elif so["says"][1]:
+			stop(String(so["says"][0]))
 		elif energy <= RESERVE_J:
 			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
 		return true
@@ -355,7 +393,7 @@ func step(delta: float) -> bool:
 			stop("Everything on the factory's list is there.")
 	elif making != "" and String(host.sim.get_works()["making"]) == "":
 		stop({"digger":"The digger is made, and crawls off to work.", "survey":"The survey probe is made. It hangs in the ring and waits for its orders.",
-			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "center":"The control center is ready: K.", "foundry":"The foundry is out of the dock. K, to put it in its place.", "laboratory":"The laboratory is out of the dock. K, to put it in its place.", "hangar":"The hangar is out of the dock. K, to put it in its place.", "observatory":"The observatory is out of the dock. K, to put it in its place.", "receiver":"The sun station is out of the dock. K, to put it in its place.", "factory":"The factory hall stands. Write its list on the Workers screen.", "silo":"The store room is made.", "ear":"The dish stands, and your dock can hear them."}[making])
+			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "center":"The control center is ready: K.", "seed":"The seed for the sun is ready. K, and then your sun station.", "foundry":"The foundry is out of the dock. K, to put it in its place.", "laboratory":"The laboratory is out of the dock. K, to put it in its place.", "hangar":"The hangar is out of the dock. K, to put it in its place.", "observatory":"The observatory is out of the dock. K, to put it in its place.", "receiver":"The sun station is out of the dock. K, to put it in its place.", "factory":"The factory hall stands. Write its list on the Workers screen.", "silo":"The store room is made.", "ear":"The dish stands, and your dock can hear them."}[making])
 	elif growing and bool(host.sim.get_successor()["whole"]):
 		stop("%s is whole." % child_name)
 	elif freighting and not growing and not listening and yarding == "" and _loads(host.sim.get_works()) > loads_home:

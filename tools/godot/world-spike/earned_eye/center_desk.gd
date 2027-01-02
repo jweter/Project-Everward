@@ -4,6 +4,7 @@ extends CanvasLayer
 ## left at the crash site, whose controls can be taken from here.
 const Look := preload("res://earned_eye/interface_theme.gd")
 const WorkerView := preload("res://earned_eye/worker_view.gd")
+const SwarmDesk := preload("res://earned_eye/swarm_desk.gd")
 ## name, what a step does, the sentence on what there is now
 const PROGRAMS := {
 	"dig":["Digging", "The dock's arm and its diggers bring up 15% more", "Digs %.0f%% faster"],
@@ -34,6 +35,7 @@ var build: Button
 var wait_level: Button
 var station_box: VBoxContainer
 var station_line: Label
+var list_go: Button              # opens the build list (docs/BUILD_LIST_MK1.md)
 var plan: Plan
 var adrift_box: Control
 var adrift_line: Label
@@ -178,6 +180,8 @@ func _station(under: Node) -> void:
 	station_box.add_theme_constant_override("separation", 8)
 	under.add_child(station_box)
 	_label(station_box, "Your station", "HeadingLabel")
+	list_go = _button(station_box, "", open_list)
+	list_go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	plan = Plan.new()
 	plan.custom_minimum_size = Vector2(0, 62)
 	station_box.add_child(plan)
@@ -237,6 +241,9 @@ func _light(under: Node) -> void:
 		button.toggle_mode = true
 		button.button_group = group
 		light["jobs"][job] = button
+	light["far"] = _label(box, "", "MutedLabel")
+	light["star"] = _button(box, "See your star", open_star)
+	light["star"].size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 
 static func power(watts: float) -> String:
 	return "%.1f MW" % (watts/1.0e6)
@@ -261,6 +268,11 @@ func _show_light(sun: Dictionary) -> void:
 	light["why"].add_theme_color_override("font_color", Look.GREEN if full else Look.ICE if busy else Look.AMBER)
 	for job in light["jobs"]:
 		light["jobs"][job].set_pressed_no_signal(String(sun["job"]) == job)
+	# Mirrors round the star itself (docs/STAR_SWARM_MK1.md), from the level that can work a seed out.
+	var far: Dictionary = sun["swarm"]
+	light["star"].visible = far["open"]
+	light["far"].visible = far["open"]
+	light["far"].text = "Round the star itself: %s. All work goes %.0f%% faster for it." % [SwarmDesk.part(float(far["share"])), 100.0*float(far["gain"])] if float(far["share"]) > 0.0 else "Your mirrors here catch next to nothing of it. A seed can make them where the light is strong."
 
 ## What there is to know of worlds round the sun. Empty while nobody thinks of looking.
 func sky() -> Dictionary:
@@ -273,6 +285,16 @@ func search_sky() -> void:
 		return
 	open()
 	answer.text = String(sky().get("blocker", "The sky cannot be searched now")) + "."
+
+func open_list() -> void:
+	close()
+	if not host.plan_desk.open():
+		open()
+
+func open_star() -> void:
+	close()
+	if not host.swarm_desk.open():
+		open()
 
 func make_module(kind: String) -> void:
 	if host.sim.make_at_dock(kind):
@@ -299,6 +321,9 @@ func _show_station(w: Dictionary, level: int) -> void:
 	station_box.visible = int(s["places"]) > 0
 	if not station_box.visible:
 		return
+	var list: Dictionary = w["build_list"]
+	var waiting: int = list["items"].size()
+	list_go.text = "Plan your station" if waiting == 0 else "Build list: %d to come%s" % [waiting, "" if list["working"] else ", not started"]
 	var taken: Array = s["modules"]
 	var kind := String(s["adrift"])
 	plan.read(taken, int(s["places"]), int(s["places_most"]), MODULES, kind)

@@ -82,6 +82,7 @@ const WORDS := {
 	"module-hangar":{"was":"Every berth beside the dock was spoken for.", "now":"Two more freighters can live here.", "go":"Make a freighter for it.", "show":"work", "label":"Who does the hauling"},
 	"module-observatory":{"was":"The ship's own eye searched the sky.", "now":"A great mirror shows you where to look.", "go":"Search the sky with K.", "show":"reach", "label":"What you can see"},
 	"module-receiver":{"was":"All that light went past you.", "now":"Mirrors catch it, and the station uses it.", "go":"Have it make mirrors, with K.", "show":"make", "label":"Where the power comes from"},
+	"starlight":{"was":"All that light went out into the dark.", "now":"More of it is yours, and all your work goes faster.", "go":"Look at your star, from the sun station's card.", "show":"make", "label":"Where the power comes from"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"green-ground":{"was":"Bare stone, and rain running off it.", "now":"Life holds on there, and makes soil.", "go":"Sow moss and grass on it.", "show":"make", "label":"What you have made"},
@@ -91,7 +92,7 @@ const WORDS := {
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground"]
+const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)
