@@ -1327,6 +1327,27 @@ class Marks extends Control:
 	const WARM := Color(0.96, 0.76, 0.42, 0.95)
 	var flight: Node3D
 	var host: Node
+	## Where its place lies, as from behind the module: the dot has to come into the small ring.
+	func _sights(at: Vector2, tug: RefCounted) -> void:
+		const WIDE := 62.0
+		const GOOD := Color(0.55, 1.0, 0.68, 0.95)
+		var off: Vector3 = tug.info["at_m"]
+		var tint := GOOD if tug.lined_up() else WARM
+		draw_circle(at, WIDE, Color(0.03, 0.05, 0.07, 0.62))
+		draw_arc(at, WIDE, 0.0, TAU, 64, Color(COOL, 0.6), 1.5, true)
+		draw_arc(at, 13.0, 0.0, TAU, 32, tint, 2.0, true)
+		for way in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+			draw_line(at + way*18.0, at + way*(WIDE - 6.0), Color(COOL, 0.28), 1.0, true)
+		# Near the middle a little counts for much, far out it only has to show the way.
+		var flat := Vector2(-off.x, off.y)
+		var far := flat.length()
+		var out := 13.0*far/float(tug.info["latch_m"]) if far < float(tug.info["latch_m"]) else 13.0 + (WIDE - 20.0)*(1.0 - exp(-(far - float(tug.info["latch_m"]))/3.5))
+		draw_circle(at + (flat.normalized()*out if far > 0.001 else Vector2.ZERO), 5.0, tint)
+		# How fast it goes in, against what the latches stand.
+		var fast := -(tug.info["velocity_mps"] as Vector3).z
+		var most := float(tug.info["latch_mps"])
+		_words(at + Vector2(0, WIDE + 16.0), "%.1f m   %.1f m/s" % [off.z, maxf(fast, 0.0)], WARM if fast > most and off.z < 8.0 else COOL, 13)
+
 	func _draw() -> void:
 		if host == null or flight.info.is_empty() or flight.since < 1.0:
 			return
@@ -1345,6 +1366,8 @@ class Marks extends Control:
 		if flight.tug_view():
 			var at_it: bool = flight.tug.flying()
 			_words(Vector2(middle.x, seen.position.y + 44.0), "AT THE CONTROLS OF THE TUG" if at_it else "IN ITS PLACE", COOL if at_it else Color(0.55, 1.0, 0.68, 0.95), 13)
+			if at_it:
+				_sights(Vector2(seen.end.x - 96.0, seen.position.y + 96.0), flight.tug)
 			return
 		if flight.foot_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "AT THE WHEEL OF DIGGER %d" % (flight.wheel.which() + 1) if flight.wheel.driving() else "SEEN FROM THE FOOT OF THE DOCK", COOL, 13)

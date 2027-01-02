@@ -40,7 +40,7 @@ func make(kind: String) -> void:
 	eye.open_center()
 	eye.center_desk.refresh()
 	var go: Button = eye.center_desk.modules[kind]["go"]
-	check(go.visible and not go.disabled and go.text.contains("kg iron"), "the desk offers a %s and says what it takes" % kind)
+	check(go.visible and not go.disabled and eye.center_desk.modules[kind]["what"].text.contains("kg of iron"), "the desk offers a %s and says what it takes" % kind)
 	go.pressed.emit()
 	check(String(eye.sim.get_works()["making"]) == kind and eye.center_desk.modules[kind]["why"].text.begins_with("Being made"), "the dock makes it, and the desk says so")
 	eye.center_desk.close()

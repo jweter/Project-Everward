@@ -82,7 +82,9 @@ func prompt() -> String:
 		return "%s%.0f m from its place. Its place lies %s" % ["Slow down: " if at.z < 4.0 and in_mps > 0.2 else "", at.z, go]
 	if in_mps > float(info["latch_mps"]) and at.z < 8.0:
 		return "%.1f m. Too fast for the latches: let go of W" % at.z
-	return "Right in front of it. %.1f m to go, at %.1f m/s" % [at.z, maxf(in_mps, 0.0)]
+	if in_mps < 0.05:
+		return "Right in front of it. %.1f m to go: W%s" % [at.z, ", gently" if at.z < 8.0 else ""]
+	return "Right in front of it. %.1f m to go, at %.1f m/s" % [at.z, in_mps]
 
 func key_list() -> Array:
 	return [["W S", "in, out"], ["A D", "sideways"], ["R F", "up, down"], ["E", "let go"], ["Tab", "onboard computer"], ["F6", "report a problem"]]

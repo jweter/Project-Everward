@@ -193,11 +193,11 @@ func _station(under: Node) -> void:
 		top.add_child(name_line)
 		var count := Look.text("", Look.BODY, Look.GREEN)
 		top.add_child(count)
-		_label(inside, MODULES[kind][1] + ".", "MutedLabel")
+		var what := _label(inside, "", "MutedLabel")
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 8)
 		inside.add_child(line)
-		modules[kind] = {"count":count, "go":_button(line, "", make_module.bind(kind)), "wait":_button(line, "Wait for it", wait_for.bind(kind)), "why":_label(line, "", "")}
+		modules[kind] = {"count":count, "what":what, "go":_button(line, "", make_module.bind(kind)), "wait":_button(line, "Wait for it", wait_for.bind(kind)), "why":_label(line, "", "")}
 
 func make_module(kind: String) -> void:
 	if host.sim.make_at_dock(kind):
@@ -231,7 +231,7 @@ func _show_station(w: Dictionary, level: int) -> void:
 	adrift_box.visible = kind != ""
 	if kind != "":
 		var towed := float(s["tow_share"])
-		adrift_line.text = "%s is out of the dock. %s" % [MODULES[kind][0], "The tug takes it there, %.0f%%." % (100.0*towed) if towed >= 0.0 else "It has to be brought to its place."]
+		adrift_line.text = "The %s is out of the dock. %s" % [kind, "The tug takes it there, %.0f%%." % (100.0*towed) if towed >= 0.0 else "It has to be brought to its place."]
 		fly.text = "Take over yourself" if towed >= 0.0 else "Fly it in yourself"
 		tow.text = "Let the tug do it, %s" % minutes(float(s["tow_s"]))
 		tow.visible = towed < 0.0
@@ -242,7 +242,8 @@ func _show_station(w: Dictionary, level: int) -> void:
 		var why := String(s["blockers"][id])
 		row["count"].text = "" if n == 0 else "%d in place" % n
 		row["go"].visible = not busy
-		row["go"].text = "Make one: %.0f kg iron, %.0f kg heavy, %s" % [float(s["iron_kg"]), float(s["heavy_kg"]), minutes(float(s["make_s"]))]
+		row["go"].text = "Make one, %s" % minutes(float(s["make_s"]))
+		row["what"].text = "%s. Takes %.0f kg of iron and %.0f kg of heavy metal." % [MODULES[id][1], float(s["iron_kg"]), float(s["heavy_kg"])]
 		row["go"].disabled = not why.is_empty()
 		row["wait"].visible = not busy and only_waiting(why)
 		row["why"].text = "Being made: %.0f%%." % (100.0*float(w["make_share"])) if busy else "" if why.is_empty() else why + "."

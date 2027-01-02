@@ -20,6 +20,8 @@ var jets: Array[Node3D] = []
 var at_m := Vector3(-7.0, 5.0, 26.0)
 var clock := 0.0
 var turning: Array[Node3D] = []
+var guide: Node3D                  # hoops of light that lead to the place, while somebody flies
+var guide_dress: StandardMaterial3D
 
 func _init() -> void:
 	name = "StationBoom"
@@ -280,6 +282,46 @@ func _tug() -> Node3D:
 	_part(root, lamp, _shine(Color(1.0, 0.30, 0.20), 6.0))
 	return root
 
+func _guide() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Guide"
+	guide_dress = _shine(WARM, 2.2)
+	guide_dress.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	guide_dress.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	guide_dress.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	for k in range(7):
+		var hoop := MeshInstance3D.new()
+		var band := TorusMesh.new()
+		band.inner_radius = 3.00
+		band.outer_radius = 3.07
+		band.rings = 72
+		band.ring_segments = 6
+		hoop.mesh = band
+		hoop.rotation.x = PI*0.5
+		hoop.position.z = 1.2 + 3.6*k
+		hoop.material_override = guide_dress
+		hoop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(hoop)
+	add_child(root)
+	return root
+
+## They go out one after the other as the module comes through.
+func _lead(flown: Dictionary, next: int, ring_m: float) -> void:
+	if flown.is_empty():
+		if guide != null:
+			guide.hide()
+		return
+	if guide == null:
+		guide = _guide()
+	guide.show()
+	guide.transform = place(next, ring_m)
+	var lined := float(flown["off_m"]) <= float(flown["latch_m"])
+	var tint := GREEN if lined else WARM
+	guide_dress.emission = tint
+	guide_dress.albedo_color = Color(tint, 0.55)
+	for hoop in guide.get_children():
+		hoop.visible = hoop.position.z < float((flown["at_m"] as Vector3).z) + 1.5
+
 func length() -> float:
 	return 4.25 if loose_kind == "laboratory" else 3.6
 
@@ -323,6 +365,7 @@ func follow(station: Dictionary, flown: Dictionary, asked: Vector3i, ring_m: flo
 		dress.emission = tint
 		dress.emission_energy_multiplier = (4.0 + 3.0*sin(clock*3.0)) if i == next else 1.6
 	_carry(station, flown, asked, next, ring_m, delta)
+	_lead(flown, next, ring_m)
 	for w in turning:
 		w.rotation.z += delta*0.35
 
