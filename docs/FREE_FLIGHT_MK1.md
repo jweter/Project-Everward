@@ -32,7 +32,8 @@ The brake stops spin and drift in both. The assist pays for its help in gas.
 ## Keys
 
 W S push, A D turn, arrow keys tip the nose (left and right also turn), Q E roll, Z C sideways,
-R F up and down, **Space** stop (hold), **V** change scheme, **B** go back to the basin.
+R F up and down, **Space** stop (hold), **V** change scheme, **B** flight log, **H** call the
+hauler when the tank is empty ([No Lost Progress](NO_LOST_PROGRESS.md)).
 
 **Mouse:** hold the left button and the nose turns toward the pointer, faster the further it is from
 the middle; at the middle it stops turning. Let go and the scheme takes over again. It sets how

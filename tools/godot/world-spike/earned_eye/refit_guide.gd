@@ -250,6 +250,10 @@ func leave(p: Dictionary) -> Dictionary:
 			return t.look_step("The flight computer joins you to your stern.","watch")
 		if up.can_dock():
 			return t.look_step("You found the rest of the probe, and its lugs still fit yours.","press G to join it")
+		if up.towing():
+			return t.look_step("The hauler that was left in your stern came for you, and pushes you home.","watch")
+		if up.adrift():
+			return t.look_step("The tank is empty, and nothing is lost: a small hauler still sits in your stern, and it can come for you.","press H to call it")
 		if t.host.flying_free.get("stern_found",false):
 			return t.look_step("You found the rest of the probe. Come to rest within 12 m of the torn end to join it.",up.advice())
 		if t.host.flying_free.is_empty():
@@ -301,6 +305,10 @@ func joined(up: Node) -> Dictionary:
 
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
+	if up.towing():
+		return t.look_step("Your hauler pushes you to the rock. It brings a hold full of it along: the ice in it is gas to go on with.","watch")
+	if up.adrift():
+		return t.look_step("There is too little gas left to fly or to dig with, and nothing is lost: your hauler can push you to the rock and start you off.","press H to call it")
 	if up.works.get("engine",false):
 		if up.burn_waits() and not up.held_still():
 			return t.look_step("Your main engine is mended. It has been cold since before you woke.",up.try_engine())

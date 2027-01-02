@@ -597,6 +597,35 @@ func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	last_command=String(sim.get_hauler().get({"gas":"gas_blocker","rock":"rock_blocker"}.get(cargo,"blocker"),"Join the probe to its stern first"))+"."
 	return false
 
+## What was reached in space is saved by itself, so nothing up there has to be done twice
+## (docs/NO_LOST_PROGRESS.md). In the order of the road; each makes one new save and replaces none.
+const SPACE_MARKS:=["Reached orbit","Joined the main ship","One hull again","Reached the asteroid","The dock stands","The main engine burns","Your first child is awake"]
+const JUST_LOADED := -2
+var progress_kept := -1
+
+func space_mark() -> int:
+	if flying_free.is_empty() or not bool(departing.get("in_orbit",false)):
+		return -1
+	var reached:=[true,departing.get("docked",false),departing.get("welded",false),departing.get("rock_found",false),departing.get("dock_done",false),departing.get("engine",false),departing.get("child",{}).get("awake",false)]
+	return reached.rfind(true)
+
+func keep_progress() -> void:
+	var mark:=space_mark()
+	if mark<0:
+		progress_kept=-1
+		return
+	# What a game loaded up here had reached is in its own save.
+	if progress_kept==JUST_LOADED or progress_kept<0 and mark>0:
+		progress_kept=mark
+	if mark<=progress_kept or not opening_checkpoint_blocker().is_empty():
+		return
+	# One that cannot be written is tried again at the next mark, not sixty times a second.
+	progress_kept=mark
+	if terminal.saves.library.save(SPACE_MARKS[mark]).is_empty():
+		last_command="The game could not save by itself. Open Saves [F5] to do it."
+	else:
+		last_command="Saved: %s."%SPACE_MARKS[mark]
+
 const BEFORE_LAUNCH:="Just before the launch"
 
 ## The save that leads from orbit back to the basin. A game that was closed up
@@ -1322,6 +1351,7 @@ func step(delta: float) -> void:
 	if departure_view!=null:
 		departure_view.show_dock=free_flight.look_at_dock
 		departure_view.ending(departing,self)
+		keep_progress()
 	if terminal.fix_it != null and ready_for_boot and not research_demo:
 		terminal.fix_it.program.sample(sim)
 	if integrated_awakening and not research_demo and terminal.recovery != null:
@@ -1876,6 +1906,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	saved_at_s=float(sim.get_tick())/1000000.0
 	if departure_view!=null:
 		departure_view.saved=way_back()
+	progress_kept=JUST_LOADED
 	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608
@@ -1985,12 +2016,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
 			var route = terminal.recovery
 			if not flying_free.is_empty():
+				# A card says "press G": the key does it and the card has been read.
+				if event.keycode!=KEY_B and departure_view.asking():
+					departure_view.card.hide()
 				if event.keycode==KEY_B:
 					departure_view.show_card()
+				elif event.keycode==KEY_H and free_flight.adrift():
+					if sim.call_tow():
+						free_flight.let_go()
+						last_command="The hauler is on its way to you."
+				# It joins and it welds, and never takes the two apart again (docs/NO_LOST_PROGRESS.md).
 				elif event.keycode==KEY_G and not free_flight.whole():
 					if sim.start_weld():
 						last_command=""
-					elif not sim.undock() and not sim.start_docking():
+					elif free_flight.docked() and not free_flight.welding():
+						last_command=String(free_flight.hauling.get("weld_blocker","You are joined already"))+"."
+					elif not sim.start_docking():
 						last_command=("The break is welded: you are one probe." if free_flight.hauling.get("welded",false) else String(free_flight.hauling.get("weld_blocker","")) if free_flight.welding() else String(flying_free["dock_blocker"]))+("." if not free_flight.hauling.get("welded",false) else "")
 					free_flight.let_go()
 				elif event.keycode==KEY_G:

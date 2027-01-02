@@ -142,7 +142,7 @@ func run() -> void:
 	check(flight.docked() and not eye.departure_view.asking(), "still joined, and nothing is told twice")
 	press(eye, KEY_G)
 	wait(eye, 5.0)
-	check(not flight.latched() and float(eye.flying_free["stern_gap_m"]) > 0.5, "G lets go")
+	check(flight.docked() and "plates" in eye.last_command, "G never takes the halves apart again, and says what the weld needs: " + eye.last_command)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR))
 	eye.queue_free()
