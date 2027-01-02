@@ -4,6 +4,7 @@ const Bank = preload("res://earned_eye/opening_tones.gd")
 const Machine = preload("res://earned_eye/machine_sounds.gd")
 const Files = preload("res://earned_eye/sound_files.gd")
 const Music = preload("res://earned_eye/music.gd")
+const Upgrades = preload("res://earned_eye/upgrade_sounds.gd")
 const MIX_PATH := "user://genesis_interface_v1.json"
 const DEFAULT_LEVEL := 3
 var enabled := false
@@ -32,6 +33,10 @@ const WINS_DEFAULT := 3
 var wins_level := WINS_DEFAULT
 var wins: AudioStreamPlayer
 var wins_picker: OptionButton
+var wins_style := Upgrades.DEFAULT
+var style_picker: OptionButton
+var trial: AudioStreamPlayer     # a sound the player asks to hear, also while the game is paused
+var trials := 0
 var wins_heard := 0
 var chosen := false              # the player has made a choice about sound
 var preference_path := ""
@@ -74,6 +79,9 @@ func _ready() -> void:
 	add_child(music)
 	wins = AudioStreamPlayer.new()
 	add_child(wins)
+	trial = AudioStreamPlayer.new()
+	trial.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(trial)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED and player != null:
@@ -87,6 +95,7 @@ func stop() -> void:
 	player.stop()
 	player.stream = null
 	wins.stop()
+	trial.stop()
 	stop_machine()
 
 func stop_machine() -> void:
@@ -165,16 +174,18 @@ func load_preferences(path: String) -> void:
 	machine_level = MACHINE_DEFAULT
 	music_level = MUSIC_DEFAULT
 	wins_level = WINS_DEFAULT
+	wins_style = Upgrades.DEFAULT
 	if FileAccess.file_exists(path):
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file != null and file.get_length() <= 1024:
 			var document := JSON.new()
 			var saved: Variant = document.data if document.parse(file.get_as_text()) == OK else null
-			# Version 2 added the machine level, version 3 the music, version 4 the fanfares.
+			# Version 2 added the machine level, version 3 the music, version 4 the fanfares, version 5 which
+			# of them, and whether sound was ever switched: before, every file meant it was.
 			if saved is Dictionary and saved.get("enabled") is bool and valid_level(saved.get("interface")) and valid_level(saved.get("alerts")) \
-					and (saved.get("version") == 1 or (saved.get("version") in [2.0, 3.0, 4.0] and valid_level(saved.get("machine")) and (saved.version == 2 or valid_level(saved.get("music"))) and (saved.version < 4 or valid_level(saved.get("wins"))))):
+					and (saved.get("version") == 1 or (saved.get("version") in [2.0, 3.0, 4.0, 5.0] and valid_level(saved.get("machine")) and (saved.version == 2 or valid_level(saved.get("music"))) and (saved.version < 4 or valid_level(saved.get("wins"))))):
 				enabled = saved.enabled
-				chosen = true
+				chosen = saved.get("chosen") != false
 				interface_level = int(saved.interface)
 				alert_level = int(saved.alerts)
 				if saved.version >= 2:
@@ -183,6 +194,8 @@ func load_preferences(path: String) -> void:
 					music_level = int(saved.music)
 				if saved.version >= 4:
 					wins_level = int(saved.wins)
+				if Upgrades.valid(saved.get("style")):
+					wins_style = saved.style
 	sync_controls()
 
 static func valid_level(value: Variant) -> bool:
@@ -190,14 +203,14 @@ static func valid_level(value: Variant) -> bool:
 
 func save_preferences() -> void:
 	stop()
-	chosen = true
 	if not preference_path.is_empty():
-		var data := JSON.stringify({"version":4, "enabled":enabled, "interface":interface_level, "alerts":alert_level, "machine":machine_level, "music":music_level, "wins":wins_level})
+		var data := JSON.stringify({"version":5, "enabled":enabled, "chosen":chosen, "style":wins_style, "interface":interface_level, "alerts":alert_level, "machine":machine_level, "music":music_level, "wins":wins_level})
 		save_failed = not get_parent().write_checkpoint_file(preference_path, data)
 	sync_controls()
 
 func set_enabled(value: bool) -> void:
 	enabled = value
+	chosen = true
 	save_preferences()
 
 func add_controls(header: HBoxContainer, content: VBoxContainer) -> void:
@@ -214,9 +227,14 @@ func add_controls(header: HBoxContainer, content: VBoxContainer) -> void:
 	machine_picker.tooltip_text = "Machine sounds: arms, drills, fixture, heater, drive, engine and jets. The master switch controls every channel."
 	music_picker = add_level("Music")
 	music_picker.tooltip_text = "Music, from the launch on. The master switch controls every channel."
-	wins_picker = add_level("Fanfares")
-	wins_picker.tooltip_text = "Horns, cymbals and a cheer when you have built something. Heard on a fresh start too, until you turn sound off."
-	wins_picker.item_selected.connect(func(index: int): wins_level = index; save_preferences())
+	wins_picker = add_level("Upgrades")
+	wins_picker.tooltip_text = "What you hear when you have built something. Heard on a fresh start too, until you turn sound off."
+	wins_picker.item_selected.connect(set_wins_level)
+	style_picker = OptionButton.new()
+	style_picker.tooltip_text = "The sound of a finished upgrade. Choosing one plays it."
+	Upgrades.fill(style_picker)
+	style_picker.item_selected.connect(set_wins_style)
+	wins_picker.get_parent().add_child(style_picker)
 	interface_picker.item_selected.connect(func(index: int): interface_level = index; save_preferences())
 	machine_picker.item_selected.connect(func(index: int): machine_level = index; save_preferences())
 	music_picker.item_selected.connect(func(index: int): music_level = index; save_preferences())
@@ -249,6 +267,7 @@ func sync_controls() -> void:
 	machine_picker.select(machine_level)
 	music_picker.select(music_level)
 	wins_picker.select(wins_level)
+	style_picker.select(Upgrades.index(wins_style))
 
 func observe(sim: Object, online: bool, blocked: bool, target: float) -> void:
 	if sim == null or not sim.has_method("poll_opening_cue"):
@@ -312,10 +331,35 @@ func observe_flight(departure: Dictionary, voyage: Dictionary, delta: float) -> 
 
 ## Everything else steps back while a fanfare plays.
 const MAKE_ROOM := 0.4
-func fanfare(name: String) -> void:
+func fanfare(great: bool, turn: int) -> void:
 	if wins_level == 0 or not enabled and chosen or get_tree().paused:
 		return
-	wins.stream = Files.stream(name)
+	trial.stop()
+	wins.stream = Files.stream(Upgrades.pick(wins_style, great, turn))
 	wins.volume_db = linear_to_db(0.25 * wins_level)
 	wins.play()
 	wins_heard += 1
+
+func set_wins_level(level: int) -> void:
+	wins_level = level
+	save_preferences()
+
+## Choosing a sound plays it.
+func set_wins_style(index: int) -> void:
+	wins_style = Upgrades.STYLES.keys()[index]
+	save_preferences()
+	try_out()
+
+## Heard because the player asked, so also with sound off or muted.
+func try_out(great := false) -> void:
+	wins.stop()
+	trial.stream = Files.stream(Upgrades.pick(wins_style, great, trials))
+	trial.volume_db = linear_to_db(0.25 * (wins_level if wins_level > 0 else WINS_DEFAULT))
+	trial.play()
+	trials += 1
+
+## Why an upgrade would be silent in the game, or nothing.
+func wins_silenced() -> String:
+	if chosen and not enabled:
+		return "Sound is off, so the game itself stays silent."
+	return "Upgrades are muted, so the game itself stays silent." if wins_level == 0 else ""

@@ -3,7 +3,7 @@ extends SceneTree
 ## restored game is not, a new player hears it, and it never stands between a click and a button.
 const Scene := preload("res://earned_eye/awakening.tscn")
 const Achievements := preload("res://earned_eye/achievements.gd")
-const Show := preload("res://earned_eye/achievement_show.gd")
+const Sounds := preload("res://earned_eye/upgrade_sounds.gd")
 const Files := preload("res://earned_eye/sound_files.gd")
 const FabSpec := preload("res://earned_eye/crash_site.gd").FAB
 var checks := 0
@@ -92,9 +92,15 @@ func run() -> void:
 		check(not String(listed[id]["title"]).is_empty() and not String(listed[id]["line"]).is_empty() and (spot.is_empty() or stage.ProbePlan.SPOTS.has(spot)), "%s can be shown" % id)
 
 	# The sounds: every hit falls inside its fanfare, and a new player hears them.
-	for name in Show.FANFARES:
-		var length := Files.stream(name).get_length()
-		check(length > Show.FANFARES[name][-1] + 3.0 and length < 12.0, "%s leaves time to cheer: %.1f s" % [name, length])
+	for id in Sounds.STYLES:
+		for great in [false, true]:
+			var forms := {}
+			for turn in 12:
+				forms[Sounds.pick(id, great, turn)] = true
+			check(forms.size() >= (12 if id == "mix" and not great else 6 if id == "mix" else 1 if great else 2), "%s takes turns: %s" % [id, forms.keys()])
+			for name in forms:
+				var length := Files.stream(name).get_length()
+				check(length > Sounds.hits(great)[-1] + 3.0 and length < 12.0, "%s leaves time to ring: %.1f s" % [name, length])
 	check(not cues.enabled and not cues.chosen, "a fresh start has not chosen about sound")
 	celebrate([win("tray", "0.0 kg", "0.5 kg")], 0.5)
 	check(cues.wins_heard == 1 and cues.wins.playing, "and still hears the horns")
@@ -114,6 +120,12 @@ func run() -> void:
 	celebrate([win("tray")], 0.1)
 	check(cues.wins_heard == heard + 1, "nor one who muted the fanfares")
 	cues.wins_picker.item_selected.emit(3)
+	for i in Sounds.STYLES.size():
+		cues.set_wins_style(i)
+		check(cues.trial.playing, "choosing a sound plays it")
+		celebrate([win("tray")], 0.1)
+		check(cues.wins.stream == Files.stream(Sounds.pick(Sounds.STYLES.keys()[i], false, stage.turn - 1)) and cues.wins.playing and not cues.trial.playing, "and the next upgrade is heard with it: " + cues.wins_style)
+	cues.set_wins_style(0)
 
 	# A great one, and several at once.
 	celebrate([win("tray"), win("drive"), win("cache"), win("station"), win("scout"), win("tender")], 5.5)
