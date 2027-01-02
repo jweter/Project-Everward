@@ -3,6 +3,7 @@ extends "res://earned_eye/living_over.gd"
 ## the mark round what is being looked at (docs/NEW_WORLDS_MK1.md).
 const New := preload("res://earned_eye/new_world_notes.gd")
 const Sights := preload("res://earned_eye/new_world_sights.gd")
+const Colony := preload("res://earned_eye/lost_colony_words.gd")
 
 const Bar := preload("res://earned_eye/new_growth_bar.gd")
 const SeaBar := preload("res://earned_eye/new_sea_bar.gd")
@@ -34,6 +35,8 @@ func _draw() -> void:
 	if v != null and v.busy() and v.choosing() and not v.bare and v.blink <= 0.0:
 		_places()
 		_swarm()
+	if v != null and v.busy() and v.blink <= 0.0:
+		Colony.draw(self, v)
 
 func _danger() -> void:
 	pass
@@ -120,8 +123,9 @@ func _places() -> void:
 		draw_circle(row + Vector2(10, -5), 12.0, Color(ink, 0.22))
 		draw_string(font, row + Vector2(5, 1), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 		draw_string(font, row + Vector2(34, 0), "%s, %.0f °C" % [New.FORMS[q["form"]], float(q["mean_c"])], HORIZONTAL_ALIGNMENT_LEFT, 262, 15, Look.INK)
-		var state := ("Your rover is there, and %.0f%% of it is green" % (100.0*float(q["green"])) if float(q["green"]) >= 0.005 else "Your rover is there, %d of %d notes" % [int(q["known"]), int(q["most"])]) if q["down"] else String(q["blocker"]) if not can else ("It is light there now" if q["light"] and float(q["light_in_s"]) <= 0.0 else "Light in %s" % v.DockWorks.span(float(q["light_in_s"])))
-		if float(q.get("sea_green", 0.0)) >= 0.005:
+		var hint: bool = int(v.world.get("people_site", -1)) == k and not v.world["people_woken"]
+		var state: String = "An old record knows this place" if hint and can else ("Your rover is there, and %.0f%% of it is green" % (100.0*float(q["green"])) if float(q["green"]) >= 0.005 else "Your rover is there, %d of %d notes" % [int(q["known"]), int(q["most"])]) if q["down"] else String(q["blocker"]) if not can else ("It is light there now" if q["light"] and float(q["light_in_s"]) <= 0.0 else "Light in %s" % v.DockWorks.span(float(q["light_in_s"])))
+		if not (hint and can) and float(q.get("sea_green", 0.0)) >= 0.005:
 			state = "%.0f%% of its land is green, and %.0f%% of its sea" % [100.0*float(q["green"]), 100.0*float(q["sea_green"])]
 		draw_string(font, row + Vector2(34, 19), state, HORIZONTAL_ALIGNMENT_LEFT, 262, 12, Look.MUTED)
 		var above := float(q.get("scanned", 0.0))

@@ -1743,6 +1743,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 all.push_back(std::move(x));
             }
             c.set("worlds", std::move(all));
+            JsonValue houses = JsonValue::make_array();
+            for (std::size_t p = 0; p < colony_count; ++p) if (const auto& q = n.colonies[p]; q.any()) {
+                JsonValue y = JsonValue::make_object();
+                y.set("people", JsonValue(std::string(species_v1[p].id))); y.set("look_s", list(q.look_s)); y.set("hear_s", list(q.hear_s)); y.set("answered", JsonValue(q.answered));
+                houses.push_back(std::move(y));
+            }
+            if (!houses.as_array().empty()) c.set("colonies", std::move(houses));
             e.set("new_worlds", std::move(c));
         }
         object.set("orbit_v1", std::move(e));
@@ -2731,6 +2738,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 }
                 if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
                 if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
+            }
+            if (const JsonValue* all = c->find("colonies")) for (const auto& y : all->as_array()) {
+                std::size_t p = 0;
+                while (p < colony_count && y.require("people").as_string() != species_v1[p].id) ++p;
+                if (p == colony_count || n.colonies[p].any()) throw std::runtime_error("invalid lost colony");
+                auto& q = n.colonies[p];
+                from(y, "look_s", q.look_s); from(y, "hear_s", q.hear_s); q.answered = y.require("answered").as_bool();
+                if (!q.any()) throw std::runtime_error("invalid lost colony");
             }
         }
         if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");

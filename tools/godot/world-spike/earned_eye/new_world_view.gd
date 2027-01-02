@@ -9,6 +9,7 @@ const NewGuide := preload("res://earned_eye/new_world_guide.gd")
 const NewOver := preload("res://earned_eye/new_world_over.gd")
 const NewGrow := preload("res://earned_eye/new_growth_guide.gd")
 const NewTide := preload("res://earned_eye/new_sea_guide.gd")
+const Colony := preload("res://earned_eye/lost_colony_words.gd")
 const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2, KEY_4:3, KEY_5:4, KEY_KP_4:3, KEY_KP_5:4}   # a place from above, a seed on the ground
 
 var world: Dictionary = {}             # get_new_world of the one it is about
@@ -258,6 +259,9 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_L:
 			if on_ground():
 				host.sim.light_new_lamp(not info["lamp"])
+		KEY_K:
+			if host.sim.tap_at_colony() and land != null and land.house != null:
+				land.house.tap()
 		KEY_C:
 			gaze = Vector2.ZERO
 	return true
@@ -401,6 +405,10 @@ func _ground(delta: float) -> void:
 	land.show_sky(sky, camera.position)
 	land.below(info, diving(), camera.position, float(sky["t_s"]))
 	lamp.light_energy = lerpf(4.0, 9.0, 1.0 - smoothstep(-0.10, 0.10, toward.y))*(0.35 if diving() else 1.0) if on_ground() and info["lamp"] else 0.0
+	if land.house != null and info.has("colony"):
+		land.house.follow(info["colony"], on_ground() and loud() and not bare, delta)
+		if not land.house.grown:      # they speak in light, and so the lamp answers them
+			lamp.light_energy += 7.0*land.house.flash
 
 var drift := 0.0
 var last_yaw := 0.0
@@ -419,7 +427,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field())
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info)
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:
@@ -492,6 +500,8 @@ func key_list() -> Array:
 		keys.append_array([["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["V", "ship's eye"]])
 		if info.get("can_dive", false):
 			keys.append(["X", "dive"])
+		if info.get("colony", {}).get("talking", false) and not info["colony"]["answered"]:
+			keys.push_front(["K", "knock back" if info["colony"]["people"] == "veyrith" else "flash your lamp"])
 	elif falling():
 		return [["Arrows", "look"], ["P", "photo mode"], ["Tab", "onboard computer"]]
 	else:

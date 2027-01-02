@@ -7,6 +7,7 @@ const Looks := preload("res://earned_eye/new_world_looks.gd")
 const Sights := preload("res://earned_eye/new_world_sights.gd")
 const Growth := preload("res://earned_eye/new_growth_view.gd")
 const Brine := preload("res://earned_eye/new_sea_view.gd")
+const Colony := preload("res://earned_eye/lost_colony.gd")
 const ROWS := 40             # of the picture of the land, at a time
 
 var world: Dictionary
@@ -22,6 +23,7 @@ var dust: ShaderMaterial
 var pebbles: ShaderMaterial
 var brine: Node3D            # what lives in the water, if anything could (docs/SEAS_MK1.md)
 var growth: Node3D           # null where nothing could grow (docs/GROWING_MK1.md)
+var house: Node3D            # of another people, where there is one (docs/LOST_COLONIES_MK1.md)
 
 func begin(native: Object, quality: String, here: Dictionary) -> void:
 	name = "NewLand"
@@ -59,6 +61,8 @@ func begin(native: Object, quality: String, here: Dictionary) -> void:
 		jobs.append(_sight.bind(k))
 	if not native.get_growth_map().is_empty():
 		jobs.append(_life)
+	if native.get_new_worlds().has("colony"):
+		jobs.append(_house)
 	if not native.get_sea_map().is_empty():
 		jobs.append(_depths)
 
@@ -255,6 +259,11 @@ func _weather() -> void:
 
 func _stand() -> void:
 	lander.position.y = sim.get_new_ground(PackedVector2Array([Vector2.ZERO]))[0] - 0.03
+
+func _house() -> void:
+	house = Colony.new()
+	house.begin(sim.get_new_worlds()["colony"], func(at: Vector3): return sim.get_new_ground(PackedVector2Array([Vector2(at.x, at.z)]))[0], preset)
+	add_child(house)
 
 func _sight(k: int) -> void:
 	var all: PackedFloat32Array = sim.get_new_sights()

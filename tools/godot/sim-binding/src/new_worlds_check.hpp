@@ -39,5 +39,22 @@ inline void check_new_worlds(const std::string& mended) {
         if (k == 4) {o.worlds.worlds[1].sites[1].down = true; o.worlds.paid_dock_kg += new_lander_iron_kg * 400.0;}
         SimCore bad; if (bad.load_json(serialize_save_game(f))) {std::fprintf(stderr, "NEW WORLDS forged %d was accepted\n", k); std::abort();}
     }
+    // Lost Colonies Mk I (docs/LOST_COLONIES_MK1.md): what was learned at a house is kept, and nothing nobody could have heard.
+    for (std::size_t p = 0; p < colony_count; ++p) for (int k = 0; k < 5; ++k) {
+        auto f = deserialize_save_game(there); auto& o = *f.probes[0].orbit;
+        const auto& c = colony_place(seed, p); auto& w = o.worlds.worlds[static_cast<std::size_t>(c.world)]; auto& site = w.sites[static_cast<std::size_t>(c.site)]; auto& q = o.worlds.colonies[p];
+        w.visits = std::max(w.visits, 1);
+        if (k != 1 && !site.down) {site.down = true; o.worlds.paid_dock_kg += new_lander_iron_kg;}
+        q.look_s[0] = 2.5; q.hear_s[static_cast<std::size_t>(c.alive)] = colony_hear_s; q.answered = true;
+        if (k == 1 && site.down) continue;                                  // somebody was there after all
+        if (k == 2) q.hear_s[static_cast<std::size_t>(c.alive)] = 1.0;       // answered what was never heard
+        if (k == 3) q.look_s[1] = 99.0;
+        auto json = serialize_save_game(f);
+        if (k == 4) json.replace(json.find(species_v1[p].id, json.find("\"colonies\"")), species_v1[p].id.size(), "nobody");
+        SimCore t; const bool in = t.load_json(json);
+        if (in != (k == 0)) {std::fprintf(stderr, "LOST COLONIES people %d case %d: %s\n", static_cast<int>(p), k, in ? "accepted" : "refused"); std::abort();}
+        if (k == 0) {twice(t.save_json()); assert(t.save_json().find("\"colonies\"") != std::string::npos && t.new_worlds().colonies[p].answered && !t.tap_at_colony());}
+    }
+    assert(there.find("\"colonies\"") == std::string::npos);
     std::puts("NEW_WORLDS_NATIVE_PASS");
 }
