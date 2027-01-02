@@ -78,6 +78,8 @@ const WORDS := {
 	"module-hangar":{"was":"Every berth beside the dock was spoken for.", "now":"Two more freighters can live here.", "go":"Make a freighter for it.", "show":"work", "label":"Who does the hauling"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
+	"green-ground":{"was":"Bare stone, and rain running off it.", "now":"Life holds on there, and makes soil.", "go":"Sow moss and grass on it.", "show":"make", "label":"What you have made"},
+	"forest":{"was":"Nothing on that world was taller than a stone.", "now":"A forest stands there, and goes on without you.", "go":"Come back later and see how far it got.", "show":"make", "label":"What you have made"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.

@@ -5642,6 +5642,37 @@ public:
         worlds_.worlds[static_cast<std::size_t>(i)].name=name;
         return true;
     }
+    // Growing Mk I (docs/GROWING_MK1.md): what the living world taught, and what is done with it here.
+    [[nodiscard]] std::string seed_blocker(int seed) const {   // empty: the player knows how to write it
+        const auto read=[&](std::size_t k) {return world_.readings[k]>=world_read_s;};
+        switch (seed) {
+            case seed_crust: return read(1) ? "" : "Read the sea of the living world: everything there began in it";
+            case seed_moss: return read(2) ? "" : "Read the leaves on the living world";
+            case seed_grass: return !read(2) ? "Read the leaves on the living world" : world_.seasons[0] || world_.seasons[1] ? "" : "See spring or summer on the living world, to learn when grass wakes";
+            case seed_parasol: return !read(2) ? "Read the leaves on the living world" : world_.seasons[2] ? "" : "See an autumn on the living world, to learn what a tree keeps";
+            case seed_bladder: return !read(2) ? "Read the leaves on the living world" : world_.seasons[3] ? "" : "See a winter on the living world, to learn how a tree lives through it";
+            default: return "There is no such seed";
+        }
+    }
+    [[nodiscard]] const NewSiteState* new_here() const {return worlds_.down() ? &worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)] : nullptr;}
+    [[nodiscard]] std::string sow_blocker(int seed) const {
+        const auto* s=new_here();
+        if (!s) return "No rover stands on the ground";
+        if (const auto why=seed_blocker(seed); !why.empty()) return why;
+        return grow_blocker(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s->grow,seed,s->rover.x,s->rover.z,world_time_s());
+    }
+    bool sow(int seed) {
+        if (!sow_blocker(seed).empty()) return false;
+        auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)];
+        return grow_sow(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s.grow,seed,s.rover.x,s.rover.z,world_time_s());
+    }
+    // A place looked at from above by small craft, share by share. It is kept, and never gets less.
+    bool scan_new_site(int world,int site,double share) {
+        if (!worlds_.there() || worlds_.at!=world || site<0 || site>=static_cast<int>(new_site_count) || !(share>0.0 && share<=1.0)) return false;
+        auto& s=worlds_.worlds[static_cast<std::size_t>(world)].sites[static_cast<std::size_t>(site)];
+        s.scanned=std::max(s.scanned,share);
+        return true;
+    }
     void set_new_eye(const WorldEye& eye) {
         new_eye_=eye;
         for (double* x:{&new_eye_.forward,&new_eye_.turn,&new_eye_.yaw,&new_eye_.tip}) if (!std::isfinite(*x)) *x=0.0;
@@ -6948,6 +6979,7 @@ public:
         if (world_.read()) world_looking_=false;
         make_world_ideas();
         // What is kept of its flight is where it lay beside the rock, and there it comes back to.
+        new_worlds_grow_v1(worlds_,world_time_s());
         if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
         if (!ship_home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();

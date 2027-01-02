@@ -163,6 +163,8 @@ uniform bool sea = false;
 uniform float ripples = 0.0;
 uniform vec2 ripple_way = vec2(1.0, 0.0);
 uniform float gloss = 0.0;
+uniform sampler2D life : repeat_disable, filter_linear, hint_default_black;   // crust, moss, grass, wood (docs/GROWING_MK1.md)
+uniform float alive = 0.0;
 varying vec3 at;
 varying vec3 up;
 void vertex() { at = VERTEX; up = NORMAL; }
@@ -195,6 +197,18 @@ void fragment() {
 		c = mix(seam_c*grain, c, line);
 	}
 	c = mix(c, crack_c*mix(0.5, 1.2, fine.g), crack*(crack_glow > 0.0 ? 1.0 : 0.85));
+	if (alive > 0.0 && max(abs(at.x), abs(at.z)) < 470.0) {
+		// Nothing alive ends in a straight line: the edge wanders, and it closes in spots.
+		vec4 v = texture(life, (at.xz + 15.0*(mid.rg - 0.5) + 5.0*(fine.rb - 0.5))/940.0 + 0.5);
+		float spots = 0.55*mid.b + 0.45*fine.g, hold = smoothstep(0.42, 0.20, steep);
+		float crust = hold*smoothstep(0.62, 0.40, spots + 0.55 - 0.85*v.r), moss = hold*smoothstep(0.60, 0.42, 0.6*mid.g + 0.4*fine.r + 0.50 - 0.80*v.g)*step(0.01, v.g), turf = hold*smoothstep(0.1, 0.7, v.b);
+		crust *= step(0.01, v.r);
+		vec3 skin = mix(vec3(0.060, 0.038, 0.034), vec3(0.105, 0.060, 0.040), fine.b)*mix(0.7, 1.25, fine.r);
+		vec3 cushion = mix(vec3(0.028, 0.082, 0.056), vec3(0.060, 0.120, 0.050), mid.r)*mix(0.55, 1.35, fine.g);
+		vec3 root = mix(vec3(0.085, 0.036, 0.040), vec3(0.060, 0.030, 0.048), mid.r)*mix(0.7, 1.2, fine.r);
+		c = mix(c, skin, crust*0.90); c = mix(c, cushion, moss*0.92); c = mix(c, root, turf*0.60);
+		c = mix(c, vec3(0.055, 0.034, 0.026)*mix(0.7, 1.3, fine.g), 0.6*hold*smoothstep(0.3, 0.9, v.a));
+	}
 	float damp = sea ? smoothstep(0.75, 0.18, at.y + 0.25*(mid.b - 0.5)) : 0.0; damp = max(damp, wet*0.65);
 	c *= mix(1.0, 0.50, damp);
 	float lies = frost*smoothstep(0.46, 0.20, steep + 0.16*(mid.g - 0.5))*smoothstep(0.22, 0.60, frost*0.8 + 0.5*(mid.r - 0.35) + 0.25*(big.g - 0.5) + 0.0022*max(0.0, at.y - 20.0));
@@ -354,6 +368,9 @@ uniform float air = 0.0;
 uniform vec3 air_c = vec3(0.3, 0.5, 0.7);
 uniform float veil = 0.0;        // haze that hides the ground
 uniform float cloud = 0.0;
+uniform vec4 grown_0 = vec4(0.0);
+uniform vec4 grown_1 = vec4(0.0);
+uniform vec4 grown_2 = vec4(0.0);
 varying vec3 rest;
 """ + Living.LUMPS + """
 vec3 spun(vec3 v, float a) { return vec3(v.x*cos(a) - v.z*sin(a), v.y, v.x*sin(a) + v.z*cos(a)); }
@@ -378,6 +395,8 @@ void fragment() {
 	vec3 c = mix(land_a, land_b, smoothstep(0.38, 0.56, tone)); c = mix(c, land_c, smoothstep(0.48, 0.62, spot)*0.7)*(1.0 + 0.9*rough);
 	float level = (sea - 0.5)*0.62, wet = sea > 0.0 ? smoothstep(0.004, -0.004, h - level) : 0.0;
 	c *= clamp(1.0 - 9.0*(side - h)*(1.0 - wet), 0.30, 1.9);
+	vec4 grown[3] = {grown_0, grown_1, grown_2};
+	for (int k = 0; k < 3; k++) if (grown[k].w > 0.0) c = mix(c, mix(vec3(0.16, 0.045, 0.075), vec3(0.05, 0.13, 0.08), smoothstep(0.4, 0.6, spot)), smoothstep(grown[k].w, grown[k].w*0.45, length(n - grown[k].xyz) + grown[k].w*1.6*(rough + 0.5*(spot - 0.47)))*0.9);
 	vec3 warp = g + 0.10*vec3(lump(g*4.0), lump(g*4.0 + 5.0), lump(g*4.0 + 9.0));
 	float a = abs(lumps(warp*2.3 + own*3.0, 4) - 0.47), b = abs(lumps(warp*4.7 - own, 3) - 0.44), web = lines*max(smoothstep(0.013, 0.003, a), 0.6*smoothstep(0.010, 0.002, b));
 	c = mix(c, line_c, web*0.8);

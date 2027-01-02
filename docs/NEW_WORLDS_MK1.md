@@ -64,10 +64,8 @@ For an observatory, two calls on `host.new_world_desk`:
 
 ## Not in this slice
 
-- Scanning a place from orbit (for swarms of small craft), with a share from 0 to 1.
-- **Growing:** seeds written from what the living world taught, a check that a world is lifeless, then
-  crust and moss, soil, grass and groves. Mixed forests stand storms that kill a single kind.
+- Growing, and scanning a place from orbit: see [Growing Mk I](GROWING_MK1.md).
 - **Seas:** minerals, plankton, kelp, reefs, swimmers. Cold worlds need warming first.
-- Worlds that change while the player is away; workers that tend what grows; the harm a strange species
+- Workers that tend what grows; the harm a strange species
   does to a world with life of its own.
 - Other stars, then other galaxies, with no last one.

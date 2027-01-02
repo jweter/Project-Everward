@@ -48,7 +48,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground", "green-ground", "forest"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -176,6 +176,10 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "found-world", found, "A new world" if found < 2 else "%d new worlds" % found, "It moved, and you saw it. Nobody had before you.")
 	var landed := int(others.get("landed", 0))
 	add(out, "new-ground", landed, "First landing" if landed < 2 else "Landing %d" % landed, "Your wheels stand on ground nobody has ever seen.")
+	var green := int(others.get("green", 0))
+	add(out, "green-ground", green, "Something lives there" if green < 2 else "%d places alive" % green, "That world was dead for as long as it has been. Then you came.")
+	var forests := int(others.get("forests", 0))
+	add(out, "forest", forests, "A forest" if forests < 2 else "%d forests" % forests, "You grew it from nothing, and it makes its own rain.")
 	var notes: Dictionary = world.get("notes", {})
 	for kind in notes:
 		var q: Dictionary = notes[kind]
