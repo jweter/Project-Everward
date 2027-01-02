@@ -5776,6 +5776,16 @@ public:
         for (double* x:{&new_eye_.forward,&new_eye_.turn,&new_eye_.yaw,&new_eye_.tip}) if (!std::isfinite(*x)) *x=0.0;
         new_eye_.zoom=std::isfinite(eye.zoom) ? std::clamp(eye.zoom,1.0,8.0) : 1.0;
     }
+    // Lost Colonies Mk I (docs/LOST_COLONIES_MK1.md): one knock or one flash at what waits for it.
+    bool tap_at_colony() {
+        const int who=worlds_.down() ? worlds_.people() : -1;
+        return who>=0 && colony_tap(worlds_.colonies[static_cast<std::size_t>(who)],new_now_.colony);
+    }
+    // A record at the old wrecks that was answered names the world its people lived on.
+    [[nodiscard]] bool colony_told(std::size_t people) const {
+        for (std::size_t i=0;i<wreck_trace_count;++i) if (wreck_traces[i].record && wreck_traces[i].species==static_cast<int>(people)) return wrecks_.done(i);
+        return false;
+    }
     bool light_new_lamp(bool on) {if (!worlds_.down()) return false; worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)].rover.lamp=on; return true;}
     [[nodiscard]] FlightCraft ship_craft() const {return in_new_body() ? body_craft(works_.body.better) : works_.engine ? whole_craft_mended : whole_craft;}
     // Welded and empty.

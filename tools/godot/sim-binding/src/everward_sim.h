@@ -207,6 +207,7 @@ public:
     PackedVector2Array get_growth_next(int64_t seed) const;
     bool sow_seed(int64_t seed);
     bool scan_new_site(int64_t world, int64_t site, double share);
+    bool tap_at_colony();
     void set_new_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;

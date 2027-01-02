@@ -74,6 +74,8 @@ const WORDS := {
 	"old-wrecks":{"was":"As far as you knew, you were the first out here.", "now":"Somebody built ships long before you.", "go":"Look at the rest of it. O opens your notes.", "show":"reach", "label":"What you know"},
 	"old-record":{"was":"It knocked or blinked, and waited.", "now":"It has told you its side.", "go":"Read it with O.", "show":"reach", "label":"What you know"},
 	"old-whole":{"was":"Two wrecks and seven riddles.", "now":"You know what neither record says.", "go":"Read the end of your notes with O.", "show":"reach", "label":"What you know"},
+	"lost-house":{"was":"You only knew their ships.", "now":"You know where some of them lived.", "go":"Listen at each of its three ends. One may still be alive.", "show":"reach", "label":"What you know"},
+	"woken-house":{"was":"A dead house, and a number left out.", "now":"It is awake, and its light stays on.", "go":"Look round inside. Something in there is not like the rest.", "show":"reach", "label":"What you know"},
 	"float-ring":{"was":"The bell held the jet, and metal can only get so hot.", "now":"A field holds it. Every kilogram of gas takes you further.", "go":"Burn hard, and watch how hot the ring gets.", "show":"bar", "from":100.0, "to":130.0, "unit":"%", "label":"Push, and speed from the same gas"},
 	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X. Then F, and you fly it.", "show":"reach", "label":"What you have made"},
 	"center":{"was":"You had to be there to work there.", "now":"You steer the crash site's workers from up here.", "go":"Open it with K, and choose its first program.", "show":"reach", "label":"What you can reach"},
@@ -89,7 +91,7 @@ const WORDS := {
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground"]
+const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground", "lost-house"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)

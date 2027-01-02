@@ -3,6 +3,7 @@ extends CanvasLayer
 ## beside it what the player's probe makes of it. Nothing is told before it was seen.
 const Look := preload("res://earned_eye/interface_theme.gd")
 const Grow := preload("res://earned_eye/new_growth_guide.gd")
+const Colony := preload("res://earned_eye/lost_colony_words.gd")
 const KINDS := {
 	"ember":["Ember world", "Small, black and close to the sun. Cracks in it glow."],
 	"salt":["Salt world", "Dry and hot, white with what its seas left behind."],
@@ -174,7 +175,7 @@ func refresh(names := true) -> void:
 		list.remove_child(child)
 		child.queue_free()
 	_words(list, facts(world), Look.ICE)
-	var all: Array = entries(info, world, host.sim.get_new_sights()) + Grow.entries(host.sim.get_growth_here(), host.sim.get_growth_map())
+	var all: Array = entries(info, world, host.sim.get_new_sights()) + Grow.entries(host.sim.get_growth_here(), host.sim.get_growth_map()) + Colony.entries(info)
 	for one in all:
 		_words(list, String(one[0]), Look.INK).theme_type_variation = "HeadingLabel"
 		_words(list, one[1], Color(0.90, 0.92, 0.90))

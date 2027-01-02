@@ -1,6 +1,7 @@
 extends "res://earned_eye/living_guide.gd"
 ## What to do next on a world made by rules (docs/NEW_WORLDS_MK1.md): one step, with where and why.
 const New := preload("res://earned_eye/new_world_notes.gd")
+const Colony := preload("res://earned_eye/lost_colony_words.gd")
 const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "vent", "glass"]
 
 ## Time was let go on the ground: it stops when the sun comes up.
@@ -45,6 +46,9 @@ func line() -> String:
 		return "Time goes by. It stops when the sun is up%s." % (", or when something else can be sown" if v.info.get("growth", {}).get("sown", false) else "")
 	if String(info["stopped"]) != "":
 		return String(info["stopped"])
+	var strange := Colony.line(info)
+	if strange != "":
+		return strange
 	if String(info["reading"]) != "":
 		return {"air":"Measuring the air. Hold still.", "ground":"Tasting the ground. Hold still.", "deep":"Listening to what lies under the ground. Hold still."}[String(info["reading"])]
 	var i := int(info["target"])
@@ -64,6 +68,8 @@ func next() -> Array:
 	if int(info["site"]) < 0:
 		var down: Array = world["sites"].filter(func(s): return s["down"])
 		var what := String(New.KINDS[world["kind"]][1])
+		if world.has("people") and not world["people_woken"] and String(world["sites"][int(world["people_site"])]["blocker"]) == "":
+			return ["%s knows this world. What it means lies near place %d." % [Colony.WORDS[world["people"]]["told"], int(world["people_site"]) + 1], "press %d to go there" % (int(world["people_site"]) + 1)]
 		if int(info["aboard"]) > 0:
 			return [what + " Your lander can go down to one of three places.", "press 1, 2 or 3 to choose where"]
 		for k in range(3):
@@ -77,6 +83,9 @@ func next() -> Array:
 	var readings: Dictionary = info["readings"]
 	if float(readings["air"]) < 1.0 or float(readings["ground"]) < 1.0:
 		return ["You are the first to stand here. Begin with what is all round you.", "hold still for a moment"]
+	var strange := Colony.next(self)
+	if not strange.is_empty():
+		return strange
 	if String(world["name"]) == "" and int(info["site_known"]) >= 3:
 		return ["On the chart it is called %s. You have been there, so you may call it what you like." % world["call"], "press N to open your notes and give it a name"]
 	var sowing: Array = v.grow.next()

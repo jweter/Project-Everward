@@ -7,6 +7,7 @@
 // As on the living world, what stands on the ground stays there, and the ship's road home is paid
 // for before it leaves.
 #include "everward/simulation/living_world.hpp"
+#include "everward/simulation/lost_colonies.hpp"
 #include "everward/simulation/new_ground.hpp"
 #include "everward/simulation/new_growth.hpp"
 
@@ -74,6 +75,7 @@ struct NewWorlds {
     double fall_s{};
     double paid_own_kg{}, paid_dock_kg{};
     std::array<NewWorldState, new_world_count> worlds{};
+    std::array<ColonyState, colony_count> colonies{};     // docs/LOST_COLONIES_MK1.md
     [[nodiscard]] bool home() const { return stage == "home"; }
     [[nodiscard]] bool there() const { return stage == "there"; }
     [[nodiscard]] bool any() const { return seed != 0; }
@@ -82,6 +84,7 @@ struct NewWorlds {
     [[nodiscard]] int known() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += s.known(); return n; }
     [[nodiscard]] int green() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).green >= 9); return n; }
     [[nodiscard]] int forests() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).wood >= grow_forest); return n; }
+    [[nodiscard]] int people() const { return there() && site >= 0 ? colony_people(seed, at, site) : -1; }      // whose house stands where the player is
     [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
 };
 inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
@@ -116,11 +119,16 @@ inline bool new_worlds_valid(const NewWorlds& n) {
             else { const WorldRover fresh; if (r.x != fresh.x || r.z != fresh.z || r.yaw != fresh.yaw || r.lamp) return false; }
         }
     }
+    for (std::size_t p = 0; p < colony_count; ++p) if (n.colonies[p].any()) {
+        if (n.seed == 0) return false;
+        const auto& c = colony_place(n.seed, p);
+        if (!n.worlds[static_cast<std::size_t>(c.world)].sites[static_cast<std::size_t>(c.site)].down || !colony_valid(n.colonies[p], c)) return false;
+    }
     return true;
 }
 
 // Where the player looks, as WorldEye has it. Not saved.
-struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; double sample_s{}; };
+struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; double sample_s{}; ColonyNow colony{}; };
 
 inline bool new_light(const NewWorldFacts& w, std::size_t site, double t_s) { const double up = new_sun(w, site, t_s).up; return up > 0.12 && up < 0.75; }
 inline double new_light_in_s(const NewWorldFacts& w, std::size_t site, double t_s) { for (double s = 0.0; s <= 1.2 * w.day_s; s += 4.0) if (new_light(w, site, t_s + s + world_fall_s)) return s; return 0.0; }
@@ -139,7 +147,7 @@ inline int new_target(const NewPlace& p, const NewSiteState& s, const WorldEye& 
     return best;
 }
 
-inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const WorldEye& eye, double dt) {
+inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const WorldEye& eye, double dt, const std::vector<ColonyStem>* built = nullptr) {
     auto& r = s.rover; const auto& g = p.ground;
     const double turn = std::clamp(eye.turn, -1.0, 1.0), go = std::clamp(eye.forward, -1.0, 1.0);
     r.yaw = std::remainder(r.yaw + turn * world_turn_rps * dt * (eye.creep ? 0.5 : 1.0), 2.0 * world_detail::pi);
@@ -171,6 +179,7 @@ inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const Wo
             for (const auto& t : trees) if (t.size > 0.30 && nearer(t.x, t.z, 0.5 * t.size + 0.6)) return "A tree of yours is in the way.";
         }
         for (const auto& t : p.sights) if (const double wide = new_sight_stem_m(t); wide > 0.0 && nearer(t.x, t.z, wide + 0.6)) return "Close enough. Look at it from here.";
+        if (built) for (const auto& t : *built) if (nearer(t.x, t.z, t.wide + 0.5)) return "Close enough. Look at it from here.";
         return nearer(0.0, 0.0, 2.3) ? "The lander is in the way." : nullptr;
     };
     const double step = std::abs(r.mps) * dt;
@@ -203,9 +212,12 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     if (w.lander == "waiting") { if (new_light(p.facts, static_cast<std::size_t>(w.site), t_s + world_fall_s)) { w.lander = "falling"; w.fall_s = world_fall_s; } return; }
     if (w.lander == "falling") { w.fall_s = std::max(0.0, w.fall_s - dt); if (w.fall_s <= 0.0) { w.lander = "none"; s.down = true; } return; }
     n.reading = n.target = -1;
-    if (!eye.on_ground) { s.rover.mps = 0.0; n.still_s = 0.0; return; }
-    new_drive_v1(p, s, n, eye, dt);
+    if (!eye.on_ground) { n.colony = {}; s.rover.mps = 0.0; n.still_s = 0.0; return; }
+    const int who = w.people();
+    const ColonyPlace* const house = who < 0 ? nullptr : &colony_place(w.seed, static_cast<std::size_t>(who));
+    new_drive_v1(p, s, n, eye, dt, house ? &house->stems : nullptr);
     n.still_s = s.rover.mps == 0.0 ? n.still_s + dt : 0.0;
+    if (house) colony_step_v1(*house, w.colonies[static_cast<std::size_t>(who)], n.colony, p.ground, s.rover, n.still_s, eye, dt);
     if (!eye.watching) return;
     n.target = new_target(p, s, eye);
     if (n.target >= 0) {

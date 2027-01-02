@@ -28,7 +28,8 @@ All numbers are a versioned gameplay balance proposal (v1).
 7. The rover stays. The player can name the world, come back to any rover, or land at another place.
 
 Kinds: ember (lava), salt, sleeper (seas and air, but no life), rust, ice and haze. A sleeper, a rust
-and an ice world are always among the first three. None has life, and none has anything made by others.
+and an ice world are always among the first three. None has life. On one rust
+and one ice world somebody lived once: see [Lost Colonies Mk I](LOST_COLONIES_MK1.md).
 
 ## The science, and where it is bent
 
