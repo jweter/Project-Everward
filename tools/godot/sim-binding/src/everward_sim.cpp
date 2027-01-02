@@ -108,6 +108,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("great_sets_out","name"),&EverwardSim::great_sets_out);
     ClassDB::bind_method(D_METHOD("order_yards","stone","copying"),&EverwardSim::order_yards);
     ClassDB::bind_method(D_METHOD("order_fins","stone"),&EverwardSim::order_fins);
+    ClassDB::bind_method(D_METHOD("grow_lens"),&EverwardSim::grow_lens);
     ClassDB::bind_method(D_METHOD("send_light","job"),&EverwardSim::send_light);
     ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
     ClassDB::bind_method(D_METHOD("fly_tug"),&EverwardSim::fly_tug);
@@ -3018,6 +3019,7 @@ bool EverwardSim::drop_section(int64_t at) { return core_.drop_section(static_ca
 bool EverwardSim::great_sets_out(const String& name) { return core_.great_sets_out(to_std(name)); }
 bool EverwardSim::send_seed(const String& stone) { return core_.send_seed(to_std(stone)); }
 bool EverwardSim::order_yards(const String& stone, bool copying) { return core_.order_yards(to_std(stone), copying); }
+bool EverwardSim::grow_lens() { return core_.grow_lens(); }
 bool EverwardSim::order_fins(const String& stone) { return core_.order_fins(to_std(stone)); }
 bool EverwardSim::send_light(const String& job) { return core_.send_light(job.utf8().get_data()); }
 bool EverwardSim::send_tug() { return core_.send_tug(); }
@@ -3143,6 +3145,15 @@ Dictionary EverwardSim::get_works() const {
             far["open"] = w.station.count(4) > 0 && (w.center.level >= seed_center_level || s.out() > 0); far["seed"] = s.seed; far["sent"] = static_cast<int64_t>(s.yards.size());
             far["stones"] = stones; far["marks"] = marks; far["reached"] = s.marks(); far["share"] = s.share(); far["gain"] = s.gain(); far["watts"] = s.share() * star_w; far["star_w"] = star_w;
             far["iron_kg"] = seed_iron_at_kg(s.out() + 1); far["heavy_kg"] = seed_heavy_kg; far["make_s"] = seed_make_s / works_pace(w); far["way_s"] = seed_way_s; far["blocker"] = String::utf8(core_.make_blocker("seed").c_str());
+            {
+                Dictionary lens; const int next = std::min(s.lens + 1, lens_most), from = lens_from(s);
+                lens["rings"] = s.lens; lens["most"] = lens_most; lens["wide_m"] = lens_wide_m(s.lens); lens["next_m"] = lens_wide_m(next); lens["left_s"] = s.lens_s; lens["make_s"] = lens_make_s;
+                lens["blocker"] = String::utf8(core_.beam_blocker().c_str()); lens["share"] = beam_sail_share(s.lens); lens["next_share"] = beam_sail_share(next); lens["reach_ly"] = star_reach(s.lens); lens["next_reach_ly"] = star_reach(next);
+                // What the next ring takes of the light that is caught, and the stone that gives it.
+                lens["costs"] = from < 0 || s.share() <= 0.0 ? 1.0 : stone_share(s.yards[static_cast<std::size_t>(from)].at(), lens_ring_kg(next)) / s.share(); lens["from"] = from < 0 ? -1 : s.yards[static_cast<std::size_t>(from)].stone;
+                lens["mirrors_have"] = from < 0 ? 0.0 : s.yards[static_cast<std::size_t>(from)].mirrors_kg / lens_ring_kg(next);
+                far["lens"] = lens;
+            }
             sun["swarm"] = far;
         }
         {
@@ -3543,10 +3554,10 @@ Dictionary EverwardSim::get_stars() const {
     Dictionary d;
     d["open"]=core_.stars_open();
     if (!core_.stars_open()) return d;
-    const auto& w=core_.stars(); const auto sky=core_.star_sky();
-    d["home"]=w.home(); d["at"]=w.at; d["to"]=w.to; d["asleep"]=w.asleep(); d["left_s"]=w.left_s; d["all_s"]=star_sleep_s(w.trip_ly); d["trip_ly"]=w.trip_ly; d["trip_years"]=w.asleep() ? star_years(w.trip_ly,w.trip_share) : 0.0; d["years"]=w.years; d["been"]=w.been();
+    const auto& w=core_.stars(); const auto sky=core_.star_sky(); const int reach=w.at<0 ? core_.beam_rings() : 0;
+    d["home"]=w.home(); d["at"]=w.at; d["to"]=w.to; d["asleep"]=w.asleep(); d["left_s"]=w.left_s; d["all_s"]=w.asleep() ? star_sleep_s(w.trip_ly,w.trip_share) : star_sleep_s(w.trip_ly); d["beam"]=core_.beam_rings(); d["trip_ly"]=w.trip_ly; d["trip_years"]=w.asleep() ? star_years(w.trip_ly,w.trip_share) : 0.0; d["years"]=w.years; d["been"]=w.been();
     d["sail"]=w.sail; d["sail_parts"]=sail_parts; d["sail_part_kg"]=sail_part_kg; d["sail_blocker"]=star_text(core_.sail_blocker()); d["watch_blocker"]=star_text(core_.star_watch_blocker());
-    d["least"]=star_times_least; d["most"]=star_times_most; d["here"]=sun_told(w,sky,w.at); d["from"]=sun_told(w,sky,w.at); d["onward"]=sun_told(w,sky,w.to); d["iron_kg"]=core_.world_iron_kg(); d["near_sun"]=core_.near_sun(); d["reach_ly"]=star_reach_ly;
+    d["least"]=star_times_least; d["most"]=star_times_most; d["here"]=sun_told(w,sky,w.at); d["from"]=sun_told(w,sky,w.at); d["onward"]=sun_told(w,sky,w.to); d["iron_kg"]=core_.world_iron_kg(); d["near_sun"]=core_.near_sun(); d["reach_ly"]=star_reach(reach);
     Array all;
     if (w.asleep()) {   // whence and whereto, and nothing to choose
         for (const int i:{w.at,w.to}) if (const auto s=star_of(sky,w,i)) {
@@ -3555,16 +3566,19 @@ Dictionary EverwardSim::get_stars() const {
         d["stars"]=all; return d;
     }
     const auto here=star_at(sky,w,w.at);
-    auto list=star_choices(sky,w);
+    // The screens ask many times a second, and a wide lens has hundreds of stars to look through.
+    static thread_local struct { std::int64_t sky{-1}; std::array<double,3> here{}; int reach{-1}; std::vector<NewStar> all; } last;
+    if (last.sky!=sky || last.here!=here || last.reach!=reach) last={sky,here,reach,star_choices(sky,w,reach)};
+    auto list=last.all;
     for (std::size_t i=0;i<w.stars.size();++i) {   // and every one that is known, if the sail reaches it
         const auto& p=w.stars[i];
         if (static_cast<int>(i)==w.at || std::any_of(list.begin(),list.end(),[&](const NewStar& s) {return s.sector==p.sector && s.slot==p.slot;})) continue;
-        if (auto s=star_of(sky,w,static_cast<int>(i)); s && std::hypot(s->x-here[0],s->y-here[1],s->z-here[2])<=star_reach_ly) list.push_back(*s);
+        if (auto s=star_of(sky,w,static_cast<int>(i)); s && std::hypot(s->x-here[0],s->y-here[1],s->z-here[2])<=star_reach(reach)) list.push_back(*s);
     }
     if (w.at>=0) {
         Dictionary x; const double ly=std::hypot(here[0],here[1],here[2]);
         x["index"]=-1; x["ours"]=true; x["call"]=String("Your own sun"); x["name"]=String(); x["letter"]=String("G"); x["heat_k"]=5772.0; x["light"]=1.0; x["radius"]=1.0;
-        x["ly"]=ly; x["years"]=star_years(ly,core_.sail_share()); x["at"]=Vector3(-here[0],-here[1],-here[2]); x["dips"]=0; x["visits"]=1; x["found"]=w.ours.found; x["steady"]=false; x["more"]=false; x["blocker"]=star_text(core_.star_blocker(-1)); x["key"]=Vector4i(0,0,0,-1);
+        x["ly"]=ly; x["years"]=star_years(ly,core_.sail_share(-1)); x["at"]=Vector3(-here[0],-here[1],-here[2]); x["dips"]=0; x["visits"]=1; x["found"]=w.ours.found; x["steady"]=false; x["more"]=false; x["blocker"]=star_text(core_.star_blocker(-1)); x["key"]=Vector4i(0,0,0,-1);
         all.push_back(x);
     }
     for (const auto& s:list) {
@@ -3573,7 +3587,7 @@ Dictionary EverwardSim::get_stars() const {
         x["key"]=Vector4i(static_cast<int>(s.sector.x),static_cast<int>(s.sector.y),static_cast<int>(s.sector.z),static_cast<int>(s.slot));
         x["index"]=i<0 ? -2 : i; x["ours"]=false; x["call"]=star_text(s.call); x["name"]=i<0 ? String() : star_text(w.stars[static_cast<std::size_t>(i)].name);
         x["letter"]=String::chr(new_star_letters[static_cast<std::size_t>(s.kind)]); x["heat_k"]=s.temperature_k; x["light"]=s.light; x["radius"]=s.radius;
-        x["ly"]=ly; x["years"]=star_years(ly,core_.sail_share()); x["at"]=Vector3(s.x-here[0],s.y-here[1],s.z-here[2]); x["dips"]=dips; x["visits"]=visits;
+        x["ly"]=ly; x["years"]=star_years(ly,core_.sail_share(i<0 ? 0 : i)); x["at"]=Vector3(s.x-here[0],s.y-here[1],s.z-here[2]); x["dips"]=dips; x["visits"]=visits;
         x["found"]=visits>0 ? w.stars[static_cast<std::size_t>(i)].worlds.found : dips; x["more"]=visits==0 && dips<std::min(s.worlds,star_dips_most);
         x["blocker"]=star_text(core_.star_blocker(i<0 ? static_cast<int>(w.stars.size()) : i));
         all.push_back(x);

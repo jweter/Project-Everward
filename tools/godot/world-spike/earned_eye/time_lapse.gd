@@ -136,7 +136,7 @@ func _star() -> Array:
 	var far: Dictionary = host.swarm_desk.swarm() if host.get("swarm_desk") != null else {}
 	if far.is_empty():
 		return []
-	return [far["seed"], far["stones"].filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size(), far["stones"].filter(func(s): return s.get("done", false)).size()]
+	return [far["seed"], far["stones"].filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size(), far["stones"].filter(func(s): return s.get("done", false)).size(), int(far.get("lens", {}).get("rings", 0))]
 
 ## Stones where the yards are too hot and nothing is done about it (docs/STAR_HEAT_MK1.md).
 var heat := 0
@@ -363,7 +363,7 @@ func step(delta: float) -> bool:
 		if _heat() > heat:
 			stop("The yards are too hot and slow down. Grow fins, or begin with the mirrors.")
 		elif now != star:
-			stop("The seed is ready at the dock." if now[0] and not star[0] else "The seed is there, and unfolds its first yard." if int(now[1]) > int(star[1]) else "All of that stone is used up.")
+			stop("The lens is ready. Your sail has never had so much light." if int(now[3]) > int(star[3]) else "The seed is ready at the dock." if now[0] and not star[0] else "The seed is there, and unfolds its first yard." if int(now[1]) > int(star[1]) else "All of that stone is used up.")
 		elif energy <= RESERVE_J:
 			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
 		heat = _heat()

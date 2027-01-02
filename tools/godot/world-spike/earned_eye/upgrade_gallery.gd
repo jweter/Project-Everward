@@ -16,7 +16,7 @@ const TURN_S := 46.0           # once round, when nobody has a hand on it
 ## In the order the road to orbit takes them. The rest follow as they come.
 const ON_PROBE := ["lens", "scan-mirror", "fine-scan", "full-colour", "filter-red", "filter-green", "filter-blue", "collector", "battery", "drive", "road-wheels", "bit", "hard-bit", "starboard-arm", "xrf", "tray", "metrology", "screen", "vibration", "thruster", "fan-array", "launch-nozzle"]
 const ON_GROUND := ["furnace", "tender", "tender-sled", "gas-bottle", "mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5", "launch-tank", "station", "strong-press", "reaction-cell", "sample-changer", "cache", "cache-wall", "fabricator", "recycler", "bot", "wide-tray", "track-rollers", "insulated-lead", "scout", "flyer"]
-const IN_ORBIT := ["weld", "builder", "dock", "engine", "digger", "freighter", "probe", "silo", "factory", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "yard-bot", "yard-spine", "yard-hold", "yard-port", "yard-starboard", "yard-cooler", "yard-refinery", "yard-bridge", "yard-engine", "yard-own", "refit", "makes", "swarm", "ear", "child", "body"]
+const IN_ORBIT := ["weld", "builder", "dock", "engine", "digger", "freighter", "probe", "silo", "factory", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "star-beam", "great-heart", "great-ship", "yard-bot", "yard-spine", "yard-hold", "yard-port", "yard-starboard", "yard-cooler", "yard-refinery", "yard-bridge", "yard-engine", "yard-own", "refit", "makes", "swarm", "ear", "child", "body"]
 
 var host: Node
 var studio: Studio

@@ -21,7 +21,12 @@ inline constexpr double sail_light_share = 0.01;         // of the speed of ligh
 inline constexpr double star_iron_kgps = 0.5, star_gas_s = 1200.0, star_iron_most_kg = 400.0;   // what a stone of ice and iron gives a ship that waits beside it
 inline constexpr std::size_t stars_most = 256;           // visited or watched, in one save
 inline double star_years(double ly, double share = sail_light_share) { return ly / share; }
-inline double star_sleep_s(double ly) { return 3600.0 + 300.0 * ly; }
+inline double star_sleep_s(double ly, double share = sail_light_share) { return (3600.0 + 300.0 * ly) * std::sqrt(sail_light_share / share); }   // a faster way, a shorter sleep
+// Star Beam Mk I (docs/STAR_BEAM_MK1.md): a lens at home pushes the sail out, and brakes it on its way back.
+inline constexpr int star_choice_far = 4;
+inline constexpr double beam_reach_ly = 3.0;             // farther for every ring of the lens
+inline double beam_sail_share(int rings) { return sail_light_share * std::pow(2.0, std::clamp(rings, 0, 4)); }
+inline double star_reach(int rings) { return star_reach_ly + beam_reach_ly * rings; }
 
 // ---- Watching the light of a star: one long look, folded at the right length until the dips lie on each other.
 struct StarDip { double times{}, from{}, depth{}, wide{}; };   // how often it passed in one look; wide: share of its year
@@ -113,12 +118,16 @@ inline int star_index(const StarWay& w, const astronomy::Coordinate& sector, uns
     return -1;
 }
 // The stars to choose from here. One without worlds is shown too: nobody knows that yet.
-inline std::vector<NewStar> star_choices(std::int64_t universe, const StarWay& w) {
-    const auto here = star_at(universe, w, w.at); std::vector<NewStar> out;
-    for (auto& s : new_stars_near(universe, here[0], here[1], here[2], star_reach_ly)) {
+inline std::vector<NewStar> star_choices(std::int64_t universe, const StarWay& w, int rings = 0) {
+    const auto here = star_at(universe, w, w.at); std::vector<NewStar> out; std::array<int, 4> shells{};
+    for (auto& s : new_stars_near(universe, here[0], here[1], here[2], star_reach(rings))) {
         if (w.at >= 0 && star_index(w, s.sector, s.slot) == w.at) continue;
+        // The nearest as ever, and a few out of every shell that a ring of the lens opened.
+        if (const auto d = std::hypot(s.x - here[0], s.y - here[1], s.z - here[2]); d > star_reach_ly) {
+            const auto shell = std::min(shells.size() - 1, static_cast<std::size_t>((d - star_reach_ly) / beam_reach_ly));
+            if (shells[shell]++ >= star_choice_far) continue;
+        } else if (out.size() >= star_choice) continue;
         out.push_back(std::move(s));
-        if (out.size() == star_choice) break;
     }
     return out;
 }
@@ -138,7 +147,7 @@ inline void star_leave(StarWay& w, NewWorlds& now, int to, double ly, double sha
     (w.at < 0 ? w.ours : w.stars[static_cast<std::size_t>(w.at)].worlds) = std::move(now);
     (w.at < 0 ? w.ours_left_year : w.stars[static_cast<std::size_t>(w.at)].left_year) = w.years;
     now = {};
-    w.stage = "asleep"; w.to = to; w.trip_ly = ly; w.trip_share = share; w.left_s = star_sleep_s(ly);
+    w.stage = "asleep"; w.to = to; w.trip_ly = ly; w.trip_share = share; w.left_s = star_sleep_s(ly, share);
 }
 inline void star_way_step_v1(std::int64_t universe, StarWay& w, NewWorlds& now, double dt) {
     if (!w.asleep()) return;
@@ -165,8 +174,8 @@ inline bool star_way_valid(const StarWay& w, const NewWorlds& now) {
     if (!within(w.years, 1e9) || !within(w.stone_kg, 1e9) || !within(w.ours_left_year, w.years)) return false;
     if (w.asleep()) {
         const double ly = star_gap_ly(universe, w, w.at, w.to);
-        if (std::abs(ly - w.trip_ly) > 1e-6 || !(w.left_s > 0.0) || !within(w.left_s, star_sleep_s(ly)) || now.any()) return false;
-        if (!std::isfinite(w.trip_share) || w.trip_share < sail_light_share || w.trip_share >= 1.0) return false;   // light still wins
+        if (std::abs(ly - w.trip_ly) > 1e-6 || !(w.left_s > 0.0) || now.any()) return false;
+        if (!std::isfinite(w.trip_share) || w.trip_share < sail_light_share || w.trip_share >= 1.0 || !within(w.left_s, star_sleep_s(ly, w.trip_share))) return false;   // light still wins
     } else if (w.left_s != 0.0 || w.trip_ly != 0.0 || w.trip_share != 0.0) return false;
     if (w.at >= 0 && w.stars[static_cast<std::size_t>(w.at)].visits < 1) return false;
     // Ours is put away exactly while the ship is somewhere else, and nobody leaves without having looked for worlds here.

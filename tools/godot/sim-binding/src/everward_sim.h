@@ -131,6 +131,7 @@ public:
     bool list_work(bool on);
     bool order_yards(const String& stone, bool copying);
     bool order_fins(const String& stone);
+    bool grow_lens();
     bool send_light(const String& job);
     bool fly_tug();
     bool steer_tug(int along, int across, int out);
