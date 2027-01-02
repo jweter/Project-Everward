@@ -129,6 +129,16 @@ public:
     Dictionary get_yard() const;
     bool order_yard(const godot::String& part);
     bool name_yard_ship(const godot::String& name);
+    godot::Array get_drawing_parts() const;
+    godot::Array get_drawing_starts() const;
+    godot::Array get_drawings() const;
+    Dictionary check_drawing(const Dictionary& drawing, const godot::String& was) const;
+    bool keep_drawing(const Dictionary& drawing, const godot::String& was);
+    bool drop_drawing(const godot::String& name);
+    godot::String get_ship_blocker(const godot::String& name) const;
+    bool begin_ship(const godot::String& name);
+    bool call_off_ship();
+    godot::Dictionary get_berth() const;
     void keep_station(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;

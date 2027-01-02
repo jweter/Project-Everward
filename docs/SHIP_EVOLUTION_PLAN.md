@@ -165,6 +165,21 @@ Swarms come first and titans later. In the save, size is an added number for a p
 and a save without one means the size of today. Drawing something the size of a moon needs care: far
 from the middle of a scene, positions lose precision.
 
+**The drawing board exists** since January 2, 2027: [ship design](SHIP_DESIGN_MK1.md). The builder
+bot builds what it draws. Flying it comes next.
+
+**Later ships must not look like the probe (owner, 2027-01-01):** "the ships need upgrades, they
+should look nothing like a simple probe." Today's parts make a line from nose to stern, which is the
+probe's own form. That is the first form, not the only one. What has to follow:
+
+- newer makes of a part, each with its own look and numbers, so that an upgrade can be seen;
+- other forms than a line: rings, open lattices, spheres joined by spines, wedges, knots of tube
+  (the shapes of the owner's "Titan Evolution" sheet, see
+  [Beyond Prime](BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md)), each with its own rules for where parts join;
+- a history for every ship: which make of which part it carried, and when.
+
+In the save, form and make are added fields. A drawing without them is a line of first makes.
+
 What exists: the [yard](SHIPYARD_MK1.md) builds a ship slot by slot, and saves a type, a name and for
 each slot which design is in it. What is missing: more than one design for a slot; for each design its
 mass, power and heat; where a part is joined to another, which today is fixed for each slot and is

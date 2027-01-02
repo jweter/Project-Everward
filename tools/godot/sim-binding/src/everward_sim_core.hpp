@@ -5329,6 +5329,48 @@ public:
         return yard_order(works_.yard,works_.factory.built,id.empty() ? yard_none : yard_part(id));
     }
     [[nodiscard]] std::string yard_waits_for() const {return everward::simulation::yard_waits_for(works_,dock_,own_iron_kg());}
+    // Ship design Mk I (docs/SHIP_DESIGN_MK1.md). was: the name it is kept under now, "" for a new one.
+    [[nodiscard]] std::string drawing_blocker(const ShipDrawing& d, std::string_view was) const {
+        if (!works_.yard.bot) return "The builder bot has to stand first";
+        if (!successor_name_ok(d.name)) return "Give it a name of letters and numbers";
+        if (const auto why=drawing_refused(d); !why.empty()) return why;
+        const auto& all=works_.yard.drawings;
+        const auto named=[&](std::string_view n) {return std::any_of(all.begin(),all.end(),[&](const auto& x) {return x.name==n;});};
+        if (!was.empty() && !named(was)) return "There is no such drawing";
+        if (d.name!=was && named(d.name)) return "Another drawing has that name";
+        if (was.empty() && all.size()>=drawings_most) return "The drawer is full: throw one away first";
+        return {};
+    }
+    bool keep_drawing(const ShipDrawing& d, std::string_view was) {
+        if (!drawing_blocker(d,was).empty()) return false;
+        auto& all=works_.yard.drawings;
+        const auto at=std::find_if(all.begin(),all.end(),[&](const auto& x) {return !was.empty() && x.name==was;});
+        if (at==all.end()) all.push_back(d); else *at=d;
+        return true;
+    }
+    bool drop_drawing(std::string_view name) {return std::erase_if(works_.yard.drawings,[&](const auto& x) {return x.name==name;})>0;}
+    // Lays a kept drawing down in the berth. What is begun is finished.
+    [[nodiscard]] std::string ship_blocker(std::string_view name) const {
+        const auto& y=works_.yard;
+        if (!y.bot) return "The builder bot has to stand first";
+        const auto at=std::find_if(y.drawings.begin(),y.drawings.end(),[&](const auto& x) {return x.name==name;});
+        if (at==y.drawings.end()) return "Keep the drawing first";
+        if (y.berth) return y.berth->drawing.name+" is in the berth";
+        if (const auto wrong=drawing_faults(*at); !wrong.empty()) return wrong.front().words;
+        return {};
+    }
+    bool begin_ship(std::string_view name) {
+        if (!ship_blocker(name).empty()) return false;
+        auto& y=works_.yard;
+        y.berth=berth_for(*std::find_if(y.drawings.begin(),y.drawings.end(),[&](const auto& x) {return x.name==name;}));
+        return true;
+    }
+    bool call_off_ship() {
+        if (!works_.yard.berth || works_.yard.berth->done_s>0.0) return false;
+        works_.yard.berth.reset();
+        return true;
+    }
+    [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
         if (!works_.yard.bot || !successor_name_ok(name)) return false;
         works_.yard.name=name;

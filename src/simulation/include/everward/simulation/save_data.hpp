@@ -1534,6 +1534,28 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 ship.set("family", JsonValue(std::string(yard_family))); ship.set("name", JsonValue(y.name)); ship.set("parts", std::move(parts));
                 q.set("bot", JsonValue(y.bot)); q.set("ship", std::move(ship)); q.set("next", JsonValue(std::string(yard_id(y.next))));
                 q.set("making", JsonValue(std::string(yard_id(y.making)))); q.set("make_s", JsonValue(y.make_s));
+                const auto drawing = [](const ShipDrawing& d) {
+                    JsonValue e = JsonValue::make_object(), body = JsonValue::make_array(), outside = JsonValue::make_array();
+                    for (const auto& id : d.body) body.push_back(JsonValue(id));
+                    for (const auto& f : d.outside) {
+                        JsonValue p = JsonValue::make_object();
+                        p.set("on", JsonValue(static_cast<double>(f.on))); p.set("row", JsonValue(static_cast<double>(f.row)));
+                        p.set("side", JsonValue(std::string(drawing_sides[static_cast<std::size_t>(f.side)]))); p.set("part", JsonValue(f.part));
+                        outside.push_back(std::move(p));
+                    }
+                    e.set("name", JsonValue(d.name)); e.set("size", JsonValue(d.size)); e.set("body", std::move(body)); e.set("outside", std::move(outside));
+                    return e;
+                };
+                if (!y.drawings.empty()) {
+                    JsonValue all = JsonValue::make_array();
+                    for (const auto& d : y.drawings) all.push_back(drawing(d));
+                    q.set("drawings", std::move(all));
+                }
+                if (y.berth) {
+                    JsonValue e = JsonValue::make_object();
+                    e.set("drawing", drawing(y.berth->drawing)); e.set("done_s", JsonValue(y.berth->done_s));
+                    q.set("berth", std::move(e));
+                }
                 c.set("yard", std::move(q));
             }
             if (const auto& n = w.center; n.level > 0) {
@@ -2398,6 +2420,27 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 }
                 y.next = part(q->require("next").as_string()); y.making = part(q->require("making").as_string());
                 y.make_s = q->require("make_s").as_double(); y.name = ship.require("name").as_string();
+                const auto drawing = [](const JsonValue& e) {
+                    const auto whole = [](const JsonValue& v) {
+                        const double x = v.as_double();
+                        if (!(x >= 0.0 && x < 1000.0) || x != std::floor(x)) throw std::runtime_error("invalid ship drawing");
+                        return static_cast<int>(x);
+                    };
+                    ShipDrawing d; d.name = e.require("name").as_string(); d.size = e.require("size").as_double();
+                    for (const auto& id : e.require("body").as_array()) d.body.push_back(id.as_string());
+                    for (const auto& p : e.require("outside").as_array()) {
+                        const auto side = std::find(drawing_sides.begin(), drawing_sides.end(), p.require("side").as_string());
+                        if (side == drawing_sides.end()) throw std::runtime_error("invalid ship drawing");
+                        d.outside.push_back({whole(p.require("on")), whole(p.require("row")), static_cast<int>(side - drawing_sides.begin()), p.require("part").as_string()});
+                    }
+                    return d;
+                };
+                if (const JsonValue* all = q->find("drawings")) for (const auto& e : all->as_array()) y.drawings.push_back(drawing(e));
+                if (const JsonValue* e = q->find("berth")) {
+                    auto d = drawing(e->require("drawing"));
+                    if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship in the berth");   // it has no numbers
+                    y.berth = berth_for(d, e->require("done_s").as_double());
+                }
                 if (y.plain()) throw std::runtime_error("invalid shipyard");
                 o.dock.holds = y.holds();
             }
