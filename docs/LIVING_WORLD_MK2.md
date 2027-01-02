@@ -17,7 +17,7 @@ They are neither targets nor a resource.
    to protect it, and worlds recover over time.
 5. **You talk.** Much later: a rare intelligent species answers a signal, and its language is worked
    out by experiment. It may become an ally, a rival or something stranger. The bodies are a way to
-   meet it.
+   meet it. The first traces of two such peoples are in [Old Wrecks Mk I](OLD_WRECKS_MK1.md).
 
 Combat, if it comes, is against hostile machines or a rare hostile species. Wildlife never becomes
 shooting practice.

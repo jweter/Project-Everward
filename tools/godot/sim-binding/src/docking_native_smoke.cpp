@@ -10,6 +10,7 @@
 #include "yard_check.hpp"
 #include "living_world_check.hpp"
 #include "voyage_check.hpp"
+#include "old_wrecks_check.hpp"
 #include "change_of_body_check.hpp"
 #include "digger_drive_check.hpp"
 #include "control_center_check.hpp"
@@ -30,7 +31,7 @@ int main(int count, char** words) {
     check_yard(check_factory(mended));
     const auto gone = check_successor(mended);
     check_family(gone);
-    check_voyage(mended);
+    check_old_wrecks(check_voyage(mended));
     check_living_world(gone);
     check_change_of_body(mended, "hold");
     check_change_of_body(mended, "engine");

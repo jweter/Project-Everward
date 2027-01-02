@@ -1,0 +1,66 @@
+# CIV: other peoples
+
+Lane for species, civilizations and what they left behind. It holds section 9 to 12 of the handoff
+the owner passed on, on January 1, 2027. The look and the full descriptions are in
+[Beyond Prime and alien civilizations](../BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md). This page says in
+which order they are built and on which existing system each step stands.
+
+[Roadmap](../ROADMAP.md) phase 17 places civilizations after the machine game works. What is built
+ahead of it is small and optional, and stands on finished systems. Present fixes and gates go first.
+
+## Rules
+
+- **Nobody is the evil side.** Each people has scientists, workers, diplomats and factions. The
+  Ravager is a Veyrith fighting form or faction, and not the whole people.
+- **No forced side and no war story in a fixed order.** Looking, helping, trading, staying out of it
+  and fighting are all allowed. Fighting is never needed to go on.
+- **Seen and guessed are kept apart**, and accounts may contradict each other.
+- **Form follows life.** Body, home world, way of speaking, buildings and ships of a people follow
+  from one record. A people is never a human shape with another skin.
+- **Light is still the limit** in the home universe, for their messages and ships too.
+
+## Steps
+
+| Step | What the player gets | Stands on | State |
+|---|---|---|---|
+| 1 | [Two old wrecks](../OLD_WRECKS_MK1.md), seven finds, two records that disagree | voyages, free flight | in review |
+| 2 | Something learned becomes something made: one part that heals, or one joint that does not touch. Needs power, makes heat, can fail | research, ship parts (SHP) | proposed |
+| 3 | Ruins and lost colonies on generated worlds, more accounts of the same events | generated worlds (PR #817) | proposed |
+| 4 | Peoples made from a seed, filling the same record, with their own ruins | step 3 | proposed |
+| 5 | A living ship: a first meeting by signals, then a small shared vocabulary | the signals of step 1, the talking step of [Living World Mk II](../LIVING_WORLD_MK2.md) | proposed |
+| 6 | Veyra and Aetheris, as worlds to visit, with more than one landscape each | generated worlds, steps 3 and 5 | proposed |
+| 7 | Factions, trust, trade, alliances, and optional fighting | step 5, phase 18 | proposed |
+
+**Where a ruin lies.** The worlds work gives each world a lasting address
+(`worlds:v1/seed:…/home/world:n`) and each landing place a seed of its own. Step 3 takes both from
+there and keeps no second list of places. A home world is a world of its own, beside the generated
+ones. Ruins never stand where the worlds work has placed something already.
+
+**From record to generator.** `civilizations.hpp` has the record and the test for a sound one. Step 4
+draws the surroundings first, then a body that can live there, then how it counts and speaks, then how
+it builds. Saves hold the version and the seed, so a people once met stays the same.
+
+## The whole handoff, and where each part lives
+
+| Section | Owner of the work |
+|---|---|
+| 2 Philosophy, 14 order of work | [Vision](../VISION.md), [Roadmap](../ROADMAP.md), [expansion index](README.md) |
+| 3 Prime, 4 families, 5 sizes and titans | SHP: [ship evolution plan](../SHIP_EVOLUTION_PLAN.md), [heavy ship](../SHIPYARD_MK1.md) |
+| 6 Star harvesting (Solaris) | STA and GAL: [control center](../CONTROL_CENTER_MK1.md) and the station after it |
+| 7 Generated universe | SCI and GAL: [galactic expansion](GALACTIC_EXPANSION.md) |
+| 8 Growing and restoring life | LIF: [owner plan, section 4](OWNER_PLAN_2027-01-01.md#4-order-of-work) |
+| 9 to 12 Peoples and their conflict | CIV: this page |
+| 13 Art | [concept art index](../concept_art/2027-01-01/README.md); game models are made in code, piece by piece |
+| 15 Ways of working | [AGENTS.md](../../AGENTS.md), [gates](../PRODUCTION_QUALITY_GATES.md) |
+
+Gaps found while fitting it in, which no lane had: how recovered technology becomes a part of the
+ship (step 2), and what happens to a generated people between two visits. The second is undecided.
+
+The handoff asks to read "GitHub issue #810". In this repository that number is the control center
+pull request, so nothing was taken from it as an instruction.
+
+## For the owner to decide
+
+1. Where the war came from. Until then every account in the game stays a claim.
+2. How the Veyrith have children.
+3. Whether the names Veyrith, Veyra, Aethren, Aetheris and Lumen Ark stay.
