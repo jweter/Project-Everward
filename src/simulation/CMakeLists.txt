@@ -229,6 +229,10 @@ if(BUILD_TESTING)
     target_link_libraries(everward_hauler_tests PRIVATE everward_simulation)
     add_test(NAME everward_hauler_tests COMMAND everward_hauler_tests)
 
+    add_executable(everward_hand_drill_tests tests/hand_drill_tests.cpp)
+    target_link_libraries(everward_hand_drill_tests PRIVATE everward_simulation)
+    add_test(NAME everward_hand_drill_tests COMMAND everward_hand_drill_tests)
+
     add_executable(everward_whole_flight_tests tests/whole_flight_tests.cpp)
     target_link_libraries(everward_whole_flight_tests PRIVATE everward_simulation)
     add_test(NAME everward_whole_flight_tests COMMAND everward_whole_flight_tests)

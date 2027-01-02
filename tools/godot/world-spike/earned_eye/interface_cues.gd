@@ -114,7 +114,19 @@ func _process(delta: float) -> void:
 			p.stop()
 			continue
 		p.volume_db = float(r["db"]) + linear_to_db(r["power"])
-		p.pitch_scale = lerpf(how["low"], 1.0, r["power"])
+		p.pitch_scale = lerpf(how["low"], 1.0, r["power"]) * (strain if cue in ["drill", "cutter"] else 1.0)
+
+## A hand on the tool is heard: it labours lower the harder it is pressed, and whines as it runs hot.
+var strain := 1.0
+func lean(bite: float, heat: float) -> void:
+	strain = 1.0 - 0.22 * clampf(bite, 0.0, 1.2) + 0.45 * clampf(heat, 0.0, 1.0)
+
+## One short machine sound, for something the simulation just reported.
+func tap(cue: String) -> void:
+	if not enabled or machine_level == 0 or get_tree().paused:
+		return
+	machine_players[cue].volume_db = -16.0 + linear_to_db(0.25 * machine_level)
+	machine_players[cue].play()
 
 func switch_loop(cue: String, on: bool, db: float) -> void:
 	var r: Dictionary = running[cue]

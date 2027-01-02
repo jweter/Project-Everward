@@ -10,6 +10,7 @@
 
 #include "everward/simulation/old_wrecks.hpp"
 #include "everward/simulation/ascent.hpp"
+#include "everward/simulation/hand_drill.hpp"
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/first_loop_controls.hpp"
 #include "everward/simulation/input_binding.hpp"
@@ -132,6 +133,8 @@ public:
         ground_turn_target_.reset();
         last_ground_result_.clear();
         outcrop_cut_.reset();
+        hand_.let_go();
+        last_hand_ = {};
         last_outcrop_result_.clear();
         caches_.clear();
         stations_.clear();
@@ -3147,8 +3150,29 @@ public:
         return outcrop_cut_ ? arm_job_seconds(outcrop_cut_->ticks_left) : 0.0;
     }
 
+    // ---- Hand on the drill Mk I (docs/HAND_ON_THE_DRILL_MK1.md)
+    // What the player can lean on: the tool against rock or wreckage.
+    [[nodiscard]] bool hand_fits() const {
+        return outcrop_cut_ && (outcrop_cut_->kind == OutcropJobKind::Drill || outcrop_cut_->kind == OutcropJobKind::Cut ||
+                                outcrop_cut_->kind == OutcropJobKind::Salvage);
+    }
+    bool set_hand(bool held) {
+        hand_.held = held && hand_fits();
+        return hand_.held == held;
+    }
+    [[nodiscard]] const HandDrill& hand() const { return hand_; }
+    // How much of the running job is done, 0 to 1.
+    [[nodiscard]] double outcrop_job_done() const {
+        return outcrop_cut_ && outcrop_cut_->ticks_total > 0 ?
+            std::clamp(1.0 - static_cast<double>(outcrop_cut_->ticks_left) / static_cast<double>(outcrop_cut_->ticks_total), 0.0, 1.0) : 0.0;
+    }
+    // The last job that a hand helped with. n counts them, so that each is told once.
+    struct HandResult { int n{0}; std::string kind{}; double kg{0.0}; double good{0.0}; int binds{0}; bool clean{false}; };
+    [[nodiscard]] const HandResult& last_hand() const { return last_hand_; }
+
     bool cancel_outcrop_cut() {
         if (!outcrop_cut_) return false;
+        hand_.let_go();
         const auto k = outcrop_cut_->kind;
         last_outcrop_result_ = k == OutcropJobKind::Cut ?
             "Cut cancelled; spent energy is not refunded and no sample was produced." :
@@ -3238,8 +3262,35 @@ private:
         std::string detail;
         double radius{0.0};       // Build/StationBuild: planned radius (pickup holds its centre)
         double portion_kg{kPortionKg};  // Portion: rock taken from the cache
+        std::int64_t ticks_total{0};    // set by its first step
     };
     std::optional<OutcropCut> outcrop_cut_;
+    HandDrill hand_{};              // session-only, like the job it helps
+    HandResult last_hand_{};
+
+    // One step of the tool, by hand or not, in ticks of creeping.
+    [[nodiscard]] std::int64_t hand_step_ticks(OutcropCut& c) {
+        if (c.ticks_total == 0) { c.ticks_total = c.ticks_left; hand_.new_pass(); }
+        const std::int64_t creep = arm_job_step_ticks();
+        if (!hand_fits() || (!hand_.held && hand_.force <= 0.0 && !hand_.bound())) { hand_.speed = 1.0; return creep; }
+        std::string rock = c.outcrop;
+        double tough = 900.0, out_kg = 0.0;
+        if (c.kind == OutcropJobKind::Salvage) {
+            const auto taken = salvage_.taken_kg.find(c.detail);
+            out_kg = taken == salvage_.taken_kg.end() ? 0.0 : taken->second / cut_pass_kg() * kDrillPassKg;
+        } else {
+            tough = campaign_fracture_threshold_v1(rock);
+            if (const auto d = deposits_.find(rock); d != deposits_.end()) out_kg = d->second.extracted_kg;
+        }
+        const double founder = hand_founder(rock, tough, out_kg + outcrop_job_done() * kDrillPassKg);
+        const double speed = hand_drill_step(hand_, founder, static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
+        const auto cut = std::min(c.ticks_left, static_cast<std::int64_t>(std::llround(static_cast<double>(creep) * speed)));
+        hand_drill_cut(hand_, static_cast<double>(cut) / static_cast<double>(c.ticks_total));
+        return cut;
+    }
+    void tell_hand(const std::string& kind, double kg) {
+        if (hand_.touched) last_hand_ = {last_hand_.n + 1, kind, kg, hand_.good, hand_.binds, hand_.clean()};
+    }
     std::string last_outcrop_result_;
     bool registering_outcrop_{false};
 
@@ -4286,7 +4337,7 @@ private:
     }
 
     void advance_outcrop_cut() {
-        if (!outcrop_cut_) return;
+        if (!outcrop_cut_) { hand_.rest(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond); return; }
         auto& c = *outcrop_cut_;
         const auto& s = runtime_.snapshot();
         if (c.kind == OutcropJobKind::Survey || c.kind == OutcropJobKind::Reading) {
@@ -4372,13 +4423,15 @@ private:
                  c.kind == OutcropJobKind::Build || station_job ? ". Spent energy is not refunded and no rock was used." :
                  cache_job ? ". Spent energy is not refunded and no rock moved." :
                  ". Spent energy is not refunded and no sample was produced.");
+            hand_.let_go();
             outcrop_cut_.reset();
             return;
         }
-        c.ticks_left -= arm_job_step_ticks();
+        c.ticks_left -= hand_step_ticks(c);
         if (c.ticks_left > 0) return;
         if (metal_job) {
             finish_metal_job(c);
+            if (c.kind == OutcropJobKind::Salvage) tell_hand("salvage", 0.0);
             outcrop_cut_.reset();
             return;
         }
@@ -4399,7 +4452,10 @@ private:
         }
         if (c.kind == OutcropJobKind::Drill) {
             auto dit = deposits_.find(c.outcrop);
-            const double kg = dit == deposits_.end() ? 0.0 : std::min(kDrillPassKg, dit->second.deposit.remaining_kg);
+            double kg = dit == deposits_.end() ? 0.0 : std::min(kDrillPassKg, dit->second.deposit.remaining_kg);
+            // Chips instead of dust: a pass well pressed by hand brings up more of the rock, if there is room.
+            if (kg > 1e-9 && hand_.touched)
+                kg = std::max(kg, std::min({kg * hand_.yield(), dit->second.deposit.remaining_kg, s.storage_capacity_kg - s.storage_used_kg}));
             if (kg <= 1e-9 || s.storage_used_kg + kg > s.storage_capacity_kg + 1e-9) {
                 last_outcrop_result_ = "Drilling interrupted: outcrop exhausted or storage full.";
                 outcrop_cut_.reset();
@@ -4411,6 +4467,7 @@ private:
             char mass[32];
             std::snprintf(mass, sizeof mass, "%.2f", kg);
             last_outcrop_result_ = std::string("Drill pass complete: ") + mass + " kg of outcrop rock went into storage.";
+            tell_hand("drill", kg);
             outcrop_cut_.reset();
             return;
         }
@@ -4437,6 +4494,7 @@ private:
         }
         it->second.deposit.remaining_kg = std::max(0.0, it->second.deposit.remaining_kg - kOutcropChipKg);
         it->second.extracted_kg += kOutcropChipKg;
+        tell_hand("cut", kOutcropChipKg);
         last_outcrop_result_ = "Cut " + std::to_string(cut) + " complete: a 0.100 kg sample is loose at the outcrop.";
         outcrop_cut_.reset();
     }

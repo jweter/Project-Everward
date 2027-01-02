@@ -2,6 +2,59 @@
 
 **Review date:** 2027-01-01. **Scope:** every player-facing system family and every numbered roadmap phase (0–29), plus cross-phase and future platform work. **Owner direction:** evaluate everything already built and everything planned using the foundational game-design framework agreed on January 1. This is a design/experience assessment and living review index, not a new execution backlog, acceptance claim, release gate replacement, or authorization for new features.
 
+## Current scorecard and ranked list (2027-01-02)
+
+This section is the one to keep up to date. Where a ranked list further down differs, this one holds. It uses the Notion skill [Evaluate and improve game design](https://app.notion.com/p/4499eaf547fa810289fcc18e87ba8257) and covers main at 5c9041d, mostly the road from waking up to orbit. Life in space was not played for it.
+
+**Evidence.** An automatic player that reads only the NEXT card walked from the start to the stern in orbit: 270 steps. What Jeremy wrote while playing in December. Source and docs. Nobody has read the five books in full for this: it rests on essays by Koster and Swink, notes on Salen and Zimmerman, the list of Schell's first lenses, and a talk summary of Eyal. An automatic player cannot tell whether anything is fun.
+
+**What the walk showed.** In 158 of the 270 steps the card only says to watch. 65 of those are the drill bringing up 11.5 kg of rock in 23 passes, and 25 are wreckage being cut up. The walk looks every 20 game seconds and the game hurries such work twelvefold, so this is minutes of real time, not hours. But in none of it did the player have anything to do. No card offered two ways to go on.
+
+Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 compelling evidence, U not known.
+
+| Dimension | Score | Sure? | Why |
+| --- | --- | --- | --- |
+| Being this machine | 4 | medium | Senses are earned one by one. Jeremy: "each win is a felt upgrade". |
+| Choices that matter | 2 | medium | Engineering is free to roam, but the card never offers a choice. |
+| Knowing what to do and why | 3 | medium | The card alone leads to orbit. People still got lost in December. |
+| Learning a skill | 2 | medium | The most repeated work, drilling, asked for no skill. |
+| Risk and reward | 2 | medium | On the ground almost nothing can go better or worse than planned. |
+| Consequences that hold together | 4 | medium | Mass, energy and heat are conserved, and early finds are used later. |
+| Feel of the controls | 2 | low | Arm work gave no control. Driving and flying were not judged. |
+| Pace | 2 | medium | Jeremy, December 26: eight hours and not near flight. The road is shorter since; no person has timed it. |
+| Progress | 4 | medium | Upgrades change what the probe can do, and are celebrated. |
+| Variety and replay | U | | |
+| Wanting to go on | U | | |
+| Easy to read and use | 3 | low | Keys cannot be changed. Long cards were cut short (fixed here). |
+| Nothing gets lost | 3 | high | #774 closed the worst trap. #827 closes the others and is not merged. |
+| Fun | U | | Only a person can say. |
+
+**Ranked list**
+
+| | What | Why it ranks here | Done when |
+| --- | --- | --- | --- |
+| 1 | Merge #827, no lost progress | Losing an evening is worse than any dull minute | It is merged and Jeremy flies once without a repeat |
+| 2 | The lost graphics device (#776) | It ends the game. Speed was improved in #778, #779 and #811, the crash was never reproduced | An evening on the Iris Xe laptop on Godot 4.8 without it |
+| 3 | [Hand on the drill](HAND_ON_THE_DRILL_MK1.md) (built) | A third of the steps to orbit are drilling and cutting | Jeremy uses E without being told to, and wants to |
+| 4 | Hunches: say what a test will show before it runs | Research is guessing and finding out, and the player does neither now | A right hunch gives something real, a wrong one costs nothing |
+| 5 | Two ways on at two points of the road | Choice | Both ways reach orbit, and differ in what they cost and give |
+| 6 | The same hand for cutting off dead hull and pouring metal | 38 more watching steps | As 3 |
+| 7 | Finds in the rock: a pocket of crystals now and then | Surprise | Never needed, never a reason to drill on for hours |
+| 8 | On loading a save: where you were and what comes next | Coming back after days | A card that one key closes |
+
+**Only Jeremy's own play can settle:** whether leaning on the drill feels good, whether the walk to orbit drags and where, whether the fanfares still please the tenth time, and whether one wants to go on after orbit.
+
+**The audit of the same day, further down, checked against main**
+
+| Finding | Now |
+| --- | --- |
+| Long NEXT cards widen the screen or lose text | Real, and small. With the game's own font, 1 of 192 cards on the road to orbit was too wide, in a 960 pixel window only. At 1280 pixels, 39 had a line cut short whose full text was not on the button. Fixed by that audit's change. |
+| Progress lost by accident | Worst case fixed in #774, the rest in #827, which is open |
+| Graphics device loss | Still open, see 2 |
+| Waking up to orbit not verified | Automatic players finish it on every change. No person has since December 27 |
+| Controls | The reports of December 27 were answered in #811. How they feel is not known |
+| Balance, automation, endless worlds | Not measured |
+
 ## Evidence boundary and baseline
 
 - Reviewed canonical GitHub main at [2a6c20e0](https://github.com/jweter/Project-Everward/commit/2a6c20e0a2e22442949ee5cda82c7f41f70210db) (full SHA `2a6c20e0a2e22442949ee5cda82c7f41f70210db`), including the [complete tracked tree](https://api.github.com/repos/jweter/Project-Everward/git/trees/2a6c20e0a2e22442949ee5cda82c7f41f70210db?recursive=1): 1,737 tracked files, 251 top-level design/status markdowns under docs, 109 native simulation headers, 282 Godot world-spike GDScript files, 72 Genesis design/slice markdowns, and 346 test-named C++/GDScript/Python files (filename inventory, not test count). Group related files into player outcomes; this is not a line-by-line code, asset, security or usability audit.

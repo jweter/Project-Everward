@@ -90,7 +90,9 @@ var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
 const Surfaces=preload("res://earned_eye/surfaces.gd")
+const HandDrill = preload("res://earned_eye/hand_drill.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
+var hand_drill: HandDrill
 var markers: Control
 const SiteGuide=preload("res://earned_eye/site_guide.gd")
 const SendOff=preload("res://earned_eye/send_off.gd")
@@ -373,6 +375,8 @@ func sync_hull() -> void:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
+		if hand_drill!=null:
+			hand_drill.watch_tool(camera)
 	if flyer!=null and sim.has_method("get_flyer"):
 		flyer.follow(sim.get_flyer(),drive_delta,eye_online)
 	if worker_view!=null:
@@ -767,6 +771,8 @@ func settle_drive() -> void:
 		drive_notice=order_text(order)
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and hand_drill!=null:
+		hand_drill.down=false
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and free_flight!=null:
 		free_flight.let_go()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and not held_drive.is_empty():
@@ -893,6 +899,9 @@ func _build_interface() -> void:
 		site_guide = SiteGuide.new()
 		layer.add_child(site_guide)
 		site_guide.mount(self)
+		hand_drill = HandDrill.new()
+		layer.add_child(hand_drill)
+		hand_drill.mount(self)
 	var panel := PanelContainer.new()
 	status_panel=panel
 	var style := StyleBoxFlat.new()
@@ -1210,6 +1219,8 @@ func work_pace() -> float:
 	var power:=survival_energy()
 	if power.is_empty() or power["critical"] or power["hibernate"]:
 		return 1.0
+	if hand_drill!=null and hand_drill.busy():
+		return 1.0
 	var phase: Dictionary=sim.get_phase_cycle()
 	if not phase.is_empty() or not sim.get_outcrop_job().is_empty() or not String(sim.get_flight_core().get("cutting","")).is_empty():
 		return WORK_RATE
@@ -1296,11 +1307,15 @@ func step(delta: float) -> void:
 			free_flight.tug.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
 		share_the_lab()
+		if hand_drill!=null:
+			hand_drill.before(sim)
 		var advanced: bool = away_view().step(delta) if at_living_world() else time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 		settle_drive()
+		if hand_drill!=null and ready_for_boot:
+			hand_drill.after(sim,delta)
 	_refresh()
 	if interface_cues!=null:
 		interface_cues.observe_flight(departing if ready_for_boot else {},free_flight.voyage if free_flight!=null else {},delta if is_finite(delta) else 0.0)
@@ -1928,6 +1943,9 @@ func _input(event: InputEvent) -> void:
 		free_flight.mouse(event,markers.feed_rect())
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode==HandDrill.KEY and hand_drill!=null and not event.echo:
+		if hand_drill.press(event.pressed) and event.pressed:
+			return
 	if event is InputEventKey and at_living_world() and eye_online and not event.echo and not (terminal.menu.visible and event.pressed) and away_view().key(event.keycode,event.pressed):
 		if event.pressed:
 			_refresh()
@@ -2322,6 +2340,8 @@ func _refresh() -> void:
 				key_list.append(["Q","drive a worker"])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
+			if hand_drill!=null and not hand_drill.kind.is_empty():
+				key_list.push_front(["E","hold to lean on the "+HandDrill.WORDS[hand_drill.kind]])
 			if terminal.recovery!=null and terminal.recovery.launch_ready():
 				key_list.push_front(["Space","launch"])
 			elif terminal.recovery!=null and terminal.recovery.rift_ready():
