@@ -2992,6 +2992,11 @@ func center_hint() -> String:
 	var c: Dictionary=up["center"]
 	if int(c["level"])==0:
 		return "Your dock can carry a control center: a room from which you steer the workers you left at the crash site, and make everything here better. K shows it."
+	var hub: Dictionary=up["station"]
+	if String(hub["adrift"])!="" and float(hub["tow_share"])<0.0:
+		return "A new part of your station waits outside the dock. K, and bring it to its place."
+	if String(up["making"])=="" and hub["blockers"].values().has(""):
+		return "Your station has an open place, and the dock has what a module takes. K, to choose one."
 	if String(c["study"])=="" and c["programs"].any(func(p): return String(p["blocker"]).is_empty()):
 		return "The control center has nothing to work out. K opens it."
 	return ""

@@ -131,6 +131,30 @@ func run() -> void:
 	desk.drop()
 	check(eye.sim.get_drawings().is_empty() and not desk.drop_button.visible, "and it can be thrown away")
 
+	# Undo goes back to an older drawing, and the board knows that the yard still holds the newer one.
+	desk.begin_from(0)
+	desk.name_edit.text = "Heron"
+	desk.name_edit.text_changed.emit("Heron")
+	desk.keep()
+	desk.add_part("dish")
+	desk.keep()
+	desk.undo()
+	check(eye.sim.get_drawings()[0] != desk.drawing and not desk.keep_button.disabled and desk.build_button.disabled, "after undo the older drawing counts as changed")
+	desk.keep()
+	check(eye.sim.get_drawings()[0] == desk.drawing and desk.keep_button.disabled, "and can be kept again")
+	desk.drop()
+
+	# A change that the yard refuses leaves the picked part alone.
+	desk.begin_from(desk.sources.size() - 1)
+	while desk.drawing["body"].size() > 1:
+		desk.pick_body(desk.drawing["body"].size() - 1)
+		desk.take_off()
+	while desk.drawing["body"].size() < 16:
+		desk.add_part("frame")
+	desk.pick_body(15)
+	desk.add_part("engine")
+	check(desk.drawing["body"].size() == 16 and desk.on_body == 15, "a seventeenth part is refused: %d, %d" % [desk.drawing["body"].size(), desk.on_body])
+
 	# The builder bot makes it real.
 	desk.begin_from(desk.sources.size() - 1)
 	desk.name_edit.text = "Dart"

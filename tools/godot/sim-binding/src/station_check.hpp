@@ -1,0 +1,48 @@
+#pragma once
+// Station Modules Mk I through the whole core (docs/STATION_MODULES_MK1.md): made, flown in by hand
+// or by the tug alone, saved at every stage, and refused when forged.
+#include "control_center_check.hpp"
+
+inline void check_station(const std::string& mended) {
+    using namespace everward::binding; using namespace everward::simulation;
+    const auto twice = [](const std::string& json) {SimCore again; assert(again.load_json(json)); assert(again.save_json() == json);};
+    const auto run = [](SimCore& s, auto done, int most) {int n = 0; while (!done() && n < most) {assert(s.advance_ticks(20000000)); ++n;} assert(done());};
+    SimCore s; assert(s.load_json(mended));
+    s.keep_station(true);
+    assert(!s.fly_tug() && !s.send_tug() && !s.steer_tug(1, 0, 0));
+    run(s, [&] {return s.make_blocker("center").empty();}, 4000);
+    assert(!s.make_at_dock("foundry") && s.make_at_dock("center")); run(s, [&] {return s.works().center.level == 1;}, 200);
+    if (s.works().heavy_kg() < module_heavy_kg) assert(s.order_freight(0, 3));   // from the iron splinter
+    run(s, [&] {return s.make_blocker("foundry").empty();}, 8000);
+    assert(s.make_at_dock("foundry")); twice(s.save_json());
+    run(s, [&] {return s.works().station.adrift == 0;}, 200);
+    const std::string adrift = s.save_json(); twice(adrift);
+    // By hand: over the place first, then gently in.
+    assert(s.fly_tug());
+    const auto toward = [](double at, double v, double aim) {const double want = std::clamp((aim - at) * 0.15, -0.6, 0.6); return want > v + 0.03 ? 1 : want < v - 0.03 ? -1 : 0;};
+    int n = 0;
+    for (; s.tug() && n < 20000; ++n) {
+        const auto& t = *s.tug();
+        const bool over = t.off_m() < 0.3;
+        s.steer_tug(toward(t.at_m[0], t.velocity_mps[0], 0.0), toward(t.at_m[1], t.velocity_mps[1], 0.0), over ? (t.velocity_mps[2] > -0.28 ? -1 : 0) : 0);
+        assert(s.advance_ticks(50000));
+    }
+    assert(s.works().station.modules == std::vector<int>{0} && s.works().station.adrift == -1);
+    const double flown = n * 0.05;
+    run(s, [&] {return s.works().station.foundry_kg > 0.01;}, 400); twice(s.save_json());
+    // The tug alone comes to the same, later; a load lets go of its controls.
+    SimCore b; assert(b.load_json(adrift)); b.keep_station(true);
+    assert(b.fly_tug() && b.advance_ticks(4000000) && b.load_json(b.save_json()) && !b.tug());
+    b.keep_station(true); assert(b.send_tug() && !b.send_tug()); assert(b.advance_ticks(100000000)); twice(b.save_json());
+    run(b, [&] {return b.works().station.modules.size() == 1;}, 100);
+    const std::string whole = s.save_json();
+    for (int k = 0; k < 3; ++k) {
+        auto g = deserialize_save_game(whole); auto& t = g.probes[0].orbit->works.station;
+        if (k == 0) t.modules = {0, 0};
+        if (k == 1) t.foundry_kg = 5000.0;
+        if (k == 2) t.adrift = 1;
+        SimCore bad;
+        if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "STATION forged %d was accepted\n", k); std::abort();}
+    }
+    std::printf("STATION_NATIVE_PASS flown in by hand in %.0f s\n", flown);
+}

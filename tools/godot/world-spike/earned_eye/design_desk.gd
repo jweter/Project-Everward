@@ -359,7 +359,7 @@ func begin_from(i: int) -> void:
 # ------------------------------------------------------------------ changing the drawing
 
 func _remember() -> void:
-	past.append({"drawing":drawing.duplicate(true), "was":was, "kept_as":kept_as.duplicate(true)})
+	past.append({"drawing":drawing.duplicate(true), "was":was})
 	if past.size() > 60:
 		past.pop_front()
 
@@ -369,19 +369,23 @@ func undo() -> void:
 	var back: Dictionary = past.pop_back()
 	drawing = back["drawing"]
 	# Kept or thrown away since: what the yard holds does not go back with the drawing.
-	was = back["was"] if host.sim.get_drawings().any(func(d): return d["name"] == back["was"]) else ""
-	kept_as = back["kept_as"]
+	var held: Array = host.sim.get_drawings().filter(func(d): return d["name"] == back["was"])
+	was = back["was"] if not held.is_empty() else ""
+	kept_as = held[0].duplicate(true) if not held.is_empty() else {}
 	on_body = -1
 	on_collar = {}
 	_changed()
 
 ## Makes a change, unless the yard says that it is no drawing any more.
 func _try(change: Callable) -> bool:
+	var picked := [on_body, on_collar.duplicate()]
 	_remember()
 	change.call()
 	var says: Dictionary = host.sim.check_drawing(drawing, was)
 	if String(says["refused"]) != "":
 		drawing = past.pop_back()["drawing"]
+		on_body = picked[0]
+		on_collar = picked[1]
 		answer.text = String(says["refused"]) + "."
 		check()
 		refresh()
