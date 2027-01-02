@@ -348,6 +348,8 @@ func sync_hull() -> void:
 				camera.global_transform=free_flight.foot_eye()
 			if free_flight.far_view():
 				camera.global_transform=free_flight.far_eye()
+			if free_flight.tug_view():
+				camera.global_transform=free_flight.tug_eye()
 			if free_flight.child_view():
 				camera.global_transform=free_flight.child_eye()
 		camera.fov=free_flight.eye_fov(82.0) if not flying_free.is_empty() else 82.0
@@ -1259,6 +1261,7 @@ func step(delta: float) -> void:
 			if terminal.menu.visible or not eye_online or departure_view.asking():
 				free_flight.let_go()
 			free_flight.wheel.steer(sim,terminal.menu.visible or not eye_online)
+			free_flight.tug.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
 		share_the_lab()
 		var advanced: bool = living_view.step(delta) if at_living_world() else time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
@@ -1903,6 +1906,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var told: String=free_flight.wheel.key(sim,event.keycode,event.pressed,free_flight.dug)
 		if event.pressed:
 			last_command=told if told!="" else last_command
+			_refresh()
+		return
+	if event is InputEventKey and not flying_free.is_empty() and free_flight.tug.flying() and not event.echo and not (terminal.menu.visible and event.pressed) and event.keycode not in [KEY_P,KEY_M]:
+		var answered: String=free_flight.tug.key(sim,event.keycode,event.pressed)
+		if event.pressed:
+			last_command=answered
 			_refresh()
 		return
 	if event is InputEventKey and not event.pressed and not flying_free.is_empty():

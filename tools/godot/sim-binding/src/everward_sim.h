@@ -117,6 +117,11 @@ public:
     bool order_survey(bool on);
     bool study_program(String id);
     bool keep_studying(bool on);
+    bool send_tug();
+    bool fly_tug();
+    bool steer_tug(int along, int across, int out);
+    bool let_go_tug();
+    Dictionary get_tug() const;
     bool order_factory(const godot::String& what, int body, int n);
     bool set_factory_working(bool on);
     Dictionary get_yard() const;

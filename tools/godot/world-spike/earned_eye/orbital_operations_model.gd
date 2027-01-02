@@ -3,7 +3,8 @@ extends RefCounted
 ## Slot keys identify existing bounded native arrays, not new global saved IDs.
 ## Do not read get_family(): it includes knowledge not yet delivered to the player.
 const NAMES := {"ahead":"Snow heap", "low":"Bare stone", "high":"Great rock", "steep":"Iron splinter"}
-const BUILDS := {"digger":"digger", "survey":"survey probe", "freighter":"freighter", "engine":"main engine", "factory":"factory hall", "silo":"store room", "ear":"listening dish"}
+const BUILDS := {"digger":"digger", "survey":"survey probe", "freighter":"freighter", "engine":"main engine", "factory":"factory hall", "silo":"store room", "ear":"listening dish",
+	"center":"control center", "foundry":"foundry", "laboratory":"laboratory", "hangar":"hangar"}
 const DIG := {"both":"Ice and iron", "ice":"Ice first", "iron":"Iron first"}
 
 static func _read(sim: Object, method: String) -> Dictionary:
@@ -203,5 +204,5 @@ static func project(snapshot: Dictionary) -> Dictionary:
 		var routes: Array = factory.get("routes", [])
 		for i in range(mini(routes.size(), bodies.size())):
 			if bodies[i].get("seen", false):
-				production.append({"kind":"freighter","body":i,"label":"Freighters to " + _place(bodies,i),"max":8,"count":int(routes[i])})
+				production.append({"kind":"freighter","body":i,"label":"Freighters to " + _place(bodies,i),"max":int(works.get("freighters_most", 8)),"count":int(routes[i])})
 	return {"production":production,"assets":rows, "overview":overview, "tick":snapshot.get("tick"), "survey_available":not works.get("probes", []).is_empty() and works.has("surveying"), "surveying":bool(works.get("surveying", false)), "survey_complete":bool(works.get("all_seen", false)), "mining_available":done and String(works.get("order", "")) in DIG, "mining_priority":String(works.get("order", "")), "factory_available":bool(factory.get("built", false)) and factory.has("working"), "factory_working":bool(factory.get("working", false))}

@@ -95,6 +95,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
     ClassDB::bind_method(D_METHOD("study_program","id"),&EverwardSim::study_program);
     ClassDB::bind_method(D_METHOD("keep_studying","on"),&EverwardSim::keep_studying);
+    ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
+    ClassDB::bind_method(D_METHOD("fly_tug"),&EverwardSim::fly_tug);
+    ClassDB::bind_method(D_METHOD("steer_tug","along","across","out"),&EverwardSim::steer_tug);
+    ClassDB::bind_method(D_METHOD("let_go_tug"),&EverwardSim::let_go_tug);
+    ClassDB::bind_method(D_METHOD("get_tug"),&EverwardSim::get_tug);
     ClassDB::bind_method(D_METHOD("order_factory", "what", "body", "n"), &EverwardSim::order_factory);
     ClassDB::bind_method(D_METHOD("set_factory_working", "on"), &EverwardSim::set_factory_working);
     ClassDB::bind_method(D_METHOD("get_yard"), &EverwardSim::get_yard);
@@ -2661,6 +2666,19 @@ bool EverwardSim::order_yard(const String& part) { return core_.order_yard(part.
 bool EverwardSim::name_yard_ship(const String& name) { return core_.name_yard_ship(name.utf8().get_data()); }
 bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
 bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
+bool EverwardSim::send_tug() { return core_.send_tug(); }
+bool EverwardSim::fly_tug() { return core_.fly_tug(); }
+bool EverwardSim::steer_tug(int along, int across, int out) { return core_.steer_tug(along, across, out); }
+bool EverwardSim::let_go_tug() { return core_.let_go_tug(); }
+Dictionary EverwardSim::get_tug() const {
+    Dictionary d;
+    if (!core_.tug()) return d;
+    const auto& t = *core_.tug();
+    d["at_m"] = Vector3(t.at_m[0], t.at_m[1], t.at_m[2]); d["velocity_mps"] = Vector3(t.velocity_mps[0], t.velocity_mps[1], t.velocity_mps[2]);
+    d["off_m"] = t.off_m(); d["speed_mps"] = t.speed_mps(); d["stopped"] = String::utf8(t.stopped.c_str()); d["knocks"] = t.knocks;
+    d["latch_m"] = everward::simulation::tug_latch_m; d["latch_mps"] = everward::simulation::tug_latch_mps;
+    return d;
+}
 bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
 void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
 // Empty until the dock stands. What has not been visited is known only by its road.
@@ -2706,7 +2724,7 @@ Dictionary EverwardSim::get_works() const {
         for (int i = 0; i < static_cast<int>(center_programs.size()); ++i) {
             Dictionary p;
             p["id"] = String(std::string(center_programs[static_cast<std::size_t>(i)]).c_str()); p["done"] = c.done[static_cast<std::size_t>(i)]; p["gain"] = gains[i];
-            p["iron_kg"] = program_step_iron_kg(c, i); p["gas_kg"] = program_step_gas_kg(c, i); p["study_s"] = program_step_s(c, i) / c.study_gain();
+            p["iron_kg"] = program_step_iron_kg(c, i); p["gas_kg"] = program_step_gas_kg(c, i); p["study_s"] = program_step_s(c, i) / c.study_gain() / w.study_pace();
             p["share"] = c.study == i ? c.study_s / program_step_s(c, i) : 0.0; p["blocker"] = String::utf8(core_.program_blocker(i).c_str());
             programs.push_back(p);
         }
@@ -2715,6 +2733,18 @@ Dictionary EverwardSim::get_works() const {
         q["iron_kg"] = center_level_iron_kg(c.level + 1); q["heavy_kg"] = center_level_heavy_kg(c.level + 1); q["make_s"] = center_level_s(c.level + 1) / works_pace(w);
         q["store_iron_kg"] = program_store_iron_kg; q["store_gas_kg"] = program_store_gas_kg;
         d["center"] = q; d["center_blocker"] = String::utf8(core_.make_blocker("center").c_str());
+    }
+    {
+        const auto& t = w.station;
+        const auto name = [](int kind) { return kind < 0 ? String() : String(std::string(station_kinds[static_cast<std::size_t>(kind)]).c_str()); };
+        Dictionary q, blockers; Array modules;
+        for (const int k : t.modules) modules.push_back(name(k));
+        for (std::size_t k = 0; k < station_kinds.size(); ++k) blockers[name(static_cast<int>(k))] = String::utf8(core_.make_blocker(station_kinds[k]).c_str());
+        q["modules"] = modules; q["adrift"] = name(t.adrift); q["tow_share"] = t.tow_s < 0.0 ? -1.0 : t.tow_s / module_tow_s; q["tow_s"] = module_tow_s;
+        q["places"] = station_places(w.center.level); q["places_most"] = station_places_most; q["blockers"] = blockers;
+        q["iron_kg"] = module_iron_at_kg(t.out() + 1); q["heavy_kg"] = module_heavy_kg; q["make_s"] = module_make_s / works_pace(w);
+        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["berths"] = static_cast<int64_t>(hangar_berths);
+        d["station"] = q;
     }
     const double quick = w.center.freight_gain();   // so that what is shown is real time
     Array freighters;

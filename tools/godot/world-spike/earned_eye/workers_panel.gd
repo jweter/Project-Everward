@@ -257,7 +257,7 @@ func _works_card() -> Dictionary:
 	card["drive"] = _button(row, drive_digger)
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
 	card["routes"] = []
-	for i in range(8):
+	for i in range(DockWorks.Freighters.BERTHS.size()):      # with a hangar in every place of the station
 		card["routes"].append(_choice(inside, "Freighter %d" % (i + 1), ["Rest at the dock"], func(at): route(i, at)))
 	card["hall"] = _factory_part(inside)
 	card["chart"] = OrbitChart.new()
@@ -377,7 +377,11 @@ func _show_factory(info: Dictionary) -> void:
 		if row.visible:
 			(row.get_child(0) as Label).text = "Freighters to %s" % DockWorks.NAMES[info["bodies"][i]["id"]]
 			hall["routes"][i].tooltip_text = "%s, %s there and back" % [DockWorks.tell(info["bodies"][i]), DockWorks.span(float(info["bodies"][i]["trip_s"]))]
-			hall["routes"][i].select(int(f["routes"][i]))
+			var pick: OptionButton = hall["routes"][i]
+			while pick.item_count <= int(info["freighters_most"]):      # a hangar brings more berths
+				pick.add_item(str(pick.item_count))
+			pick.item_count = int(info["freighters_most"]) + 1
+			pick.select(int(f["routes"][i]))
 
 func _show_freight(info: Dictionary) -> void:
 	var goals := _goals(info)
@@ -1186,7 +1190,7 @@ static func command_production(sim: Object, kind: String, body: int, count: int)
 	if not factory.get("built", false):
 		return "Build the factory hall first."
 	var keys := {"digger":"diggers", "survey":"probes", "silo":"silos"}
-	var limits := {"digger":3, "survey":2, "silo":4, "freighter":8}
+	var limits := {"digger":3, "survey":2, "silo":4, "freighter":int(info.get("freighters_most", 8))}
 	if not limits.has(kind) or count < 0 or count > int(limits[kind]):
 		return "Unsupported production target."
 	var current: int
