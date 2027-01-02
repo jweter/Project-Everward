@@ -121,6 +121,10 @@ public:
     bool send_tug();
     bool spin_collectors(bool on);
     bool send_seed(const String& stone);
+    bool send_heart(const String& form);
+    bool ask_section(int64_t at, const String& kind);
+    bool drop_section(int64_t at);
+    bool great_sets_out(const String& name);
     bool list_build(const String& what);
     bool list_sooner(int64_t i);
     bool list_drop(int64_t i);
@@ -153,6 +157,7 @@ public:
     String get_own_ship_blocker(int64_t which) const;
     bool fly_own_ship(int64_t which);
     bool steer_own_ship(const Vector3& push, const Vector3& turn, bool brake);
+    bool hold_own_ship();
     bool let_go_own_ship();
     bool tow_own_ship(int64_t which);
     double fill_own_ship();

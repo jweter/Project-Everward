@@ -25,6 +25,7 @@ const NewWorldDesk = preload("res://earned_eye/new_world_desk.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const CenterDesk = preload("res://earned_eye/center_desk.gd")
 const SwarmDesk = preload("res://earned_eye/swarm_desk.gd")
+const GreatDesk = preload("res://earned_eye/great_desk.gd")
 const PlanDesk = preload("res://earned_eye/plan_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
@@ -79,6 +80,7 @@ var letters_heard:=-1           # -1: not looked at yet
 var waking_desk: CanvasLayer
 var center_desk: CanvasLayer
 var swarm_desk: CanvasLayer
+var great_desk: CanvasLayer
 var plan_desk: CanvasLayer
 var achievement_show: CanvasLayer
 var ground_bounce: DirectionalLight3D
@@ -889,6 +891,9 @@ func _mount_terminal() -> void:
 		swarm_desk = SwarmDesk.new()
 		add_child(swarm_desk)
 		swarm_desk.mount(self)
+		great_desk = GreatDesk.new()
+		add_child(great_desk)
+		great_desk.mount(self)
 		plan_desk = PlanDesk.new()
 		add_child(plan_desk)
 		plan_desk.mount(self)

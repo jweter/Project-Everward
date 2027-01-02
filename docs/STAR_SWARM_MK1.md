@@ -54,3 +54,5 @@ star itself, and ends near the first of those steps. All numbers are a versioned
 1. Heat, on the way to 1% of the star: built, docs/STAR_HEAT_MK1.md. Crowding comes after it.
 2. What so much light is for: beams that push ships, and the yards of the first titans.
 3. Other stars, from the worlds found with the observatory.
+
+What its light can build: the great ships, docs/GREAT_SHIPS_MK1.md.
