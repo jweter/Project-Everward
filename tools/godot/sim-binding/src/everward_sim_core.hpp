@@ -8,6 +8,7 @@
 // account. (MiningSystem also counts what it extracted; keeping one alive across attempts would count cargo
 // twice.) Every operation that can see bad input returns a failure instead of throwing into the engine.
 
+#include "everward/simulation/tow.hpp"
 #include "everward/simulation/old_wrecks.hpp"
 #include "everward/simulation/ascent.hpp"
 #include "everward/simulation/free_flight.hpp"
@@ -5087,7 +5088,7 @@ public:
     void set_flight_command(const FlightCommand& c) {
         flight_command_=c;
         const auto any=[](const std::array<double,3>& v) {return std::any_of(v.begin(),v.end(),[](double x) {return x!=0.0;});};
-        if (docking_ && (c.brake || any(c.push) || any(c.turn))) docking_=false;
+        if (docking_ && !towing() && (c.brake || any(c.push) || any(c.turn))) docking_=false;
     }
     [[nodiscard]] bool docking() const {return docking_;}
     [[nodiscard]] bool latched() const {return latched_;}
@@ -5096,6 +5097,7 @@ public:
     [[nodiscard]] std::string dock_blocker() const {
         if (!free_flight_) return "Only in orbit";
         if (latched_) return "Already joined";
+        if (towing()) return "The hauler has the probe in tow";
         if (!runtime_.snapshot().computation_operational) return "The flight computer needs its processor";
         if (free_flight_->gas_kg<=0.0) return "No gas to steer with";
         const auto d=dock_offset(*free_flight_);
@@ -5108,6 +5110,24 @@ public:
         if (docking_ || !dock_blocker().empty()) return false;
         flight_command_={};
         return docking_=true;
+    }
+    // Tow Mk I (docs/NO_LOST_PROGRESS.md): with no gas to fly home on, the hauler comes for the probe.
+    [[nodiscard]] bool towing() const {return tow_s_>0.0;}
+    [[nodiscard]] bool adrift() const {
+        if (!free_flight_ || towing()) return false;
+        const double gas=inventory_kg(propellant_lot);
+        if (!latched_) return !docking_ && gas<=tow_empty_kg;
+        if (!ship_ || !ship_home() || !voyage_.home() || voyage_.under_way()) return false;   // farther out the dock sends gas
+        if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0 || (dock_.done() && beside_rock())) return false;
+        return gas+hauler_.gas_kg<rock_trip_tank_kg+1.0;   // not enough for one trip to the rock
+    }
+    bool call_tow() {
+        if (!adrift()) return false;
+        double far=0.0;
+        for (std::size_t i=0;i<3;++i) {const double d=ship_ ? ship_->position_m[i]-rock_centre_m[i] : free_flight_->position_m[i]-stern_break_m(i); far+=d*d;}
+        tow_fast_=tow_fast_mps(std::sqrt(far)); tow_s_=flight_step_s; flight_command_={};
+        if (voyage_.plotted()) forget_voyage();
+        return true;
     }
     // Hauler Mk I (docs/HAULER_MK1.md): the stern's cargo lander, and the plates that weld the break.
     [[nodiscard]] const Hauler& hauler() const {return hauler_;}
@@ -5188,7 +5208,7 @@ public:
     [[nodiscard]] const std::optional<FlightState>& ship() const {return ship_;}
     [[nodiscard]] bool rock_found() const {return rock_found_;}
     // While the hauler is out on an order the computer keeps the ship level and still for it.
-    [[nodiscard]] bool ship_held() const {return ship_ && (station_ || !ship_home() || voyage_.under_way() || hauler_.ordered || hauler_.state!="docked" || dock_busy());}
+    [[nodiscard]] bool ship_held() const {return ship_ && !towing() && (station_ || !ship_home() || voyage_.under_way() || hauler_.ordered || hauler_.state!="docked" || dock_busy());}
     // The builder is handed its iron, so the ship stays while there is something to hand over.
     [[nodiscard]] bool dock_busy() const {return dock_.working && beside_rock();}
     // Ready for the hauler: level for a trip to the basin, and just still for one to the rock.
@@ -5489,6 +5509,7 @@ public:
     [[nodiscard]] std::string switch_blocker() const {
         if (!legacy_) return "You have only the one body";
         if (!ship_ || !voyage_.home() || !ship_home()) return "Fly home first";
+        if (towing()) return "The hauler has the probe in tow";
         if (voyage_.plotted()) return "Forget the road first";
         if (!slow_enough_to_leave(*ship_)) return "Hold still first";
         if (in_ring(*ship_)) return "Fly out of the ring first";
@@ -7024,7 +7045,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); own_wheel_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; tow_s_=0.0; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); own_wheel_.reset(); station_=false;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -7043,14 +7064,27 @@ public:
         }
         const auto& s=runtime_.snapshot();
         const double before=free_flight_->gas_kg;
-        if (docking_ && (!s.computation_operational || before<=0.0)) docking_=false;
+        if (towing() && !docking_) {
+            tow_s_+=flight_step_s; flight_gas_kgps_=0.0;
+            if (!tow_to_break_v1(*free_flight_,tow_fast_)) return;
+            stern_found_=true;
+            const double give=std::min({tow_gas_kg,stern_gas_kg_,launch_tank_kg-before});
+            if (give<tow_gas_kg) {   // nothing left to dock on: it pushes the probe into the latches
+                free_flight_=undock_state(docked_state(before)); free_flight_->velocity_mps={};
+                latched_=true; tow_s_=0.0; return;
+            }
+            runtime_.add_stored_material_kg(give,propellant_lot); stern_gas_kg_-=give;
+            free_flight_->gas_kg=inventory_kg(propellant_lot); docking_=true;
+            return;
+        }
+        if (docking_ && (!s.computation_operational || before<=0.0)) {docking_=false; tow_s_=0.0;}
         // The flight computer needs its processor; without it the probe drifts.
         free_flight_=docking_ ? dock_step_v1(*free_flight_,s.mass_kg) : flight_step_v1(*free_flight_,s.computation_operational?flight_command_:FlightCommand{},
             s.computation_operational?flight_scheme():flight_schemes[0],s.mass_kg);   // mass_kg leaves cargo out
         if (const double hit=stern_contact_v1(*free_flight_); hit>0.0) stern_bump_mps_=hit;
         if (stern_reached(*free_flight_)) stern_found_=true;
         // Close, slow and tail first, the latches catch, whoever flew it there.
-        if (dock_ready(*free_flight_)) {stern_found_=latched_=true; docking_=false; flight_command_={};}
+        if (dock_ready(*free_flight_)) {stern_found_=latched_=true; docking_=false; tow_s_=0.0; flight_command_={};}
         flight_gas_kgps_=(before-free_flight_->gas_kg)/flight_step_s;
         if (const double used=before-free_flight_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,inventory_kg(propellant_lot)));
     }
@@ -7113,6 +7147,15 @@ public:
             ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
             return;
         }
+        if (towing()) {
+            tow_s_+=flight_step_s; flight_gas_kgps_=0.0;
+            if (!tow_to_rock_v1(*ship_,tow_fast_,dock_.print_s>0.0 ? tow_dock_m : tow_rock_m)) return;
+            tow_s_=0.0; rock_found_=true;
+            if (voyage_.any()) voyage_.reached=true;
+            // It had its hold full of rock by then, and the ice in it is gas to go on with.
+            hauler_.cargo="rock"; hauler_.hold_kg=rock_hold_kg(); ++hauler_.trips; hauler_.keep_going=false; hauler_.arrive_s=-1.0;
+            return;
+        }
         // Holding still for the hauler is the one thing that goes on while the rest of it sleeps.
         const FlightCommand still{{},{},true};
         ship_=ship_held() ? hauler_.cargo=="rock" || (!hauler_.ordered && hauler_.state=="docked") ? flight_step_v1(*ship_,still,flight_schemes[1],dry,nullptr,whole_craft) : whole_level_step_v1(*ship_,dry) : flight_step_v1(*ship_,s.computation_operational?flight_command_:FlightCommand{},
@@ -7144,6 +7187,7 @@ public:
     double flight_gas_kgps_{};  // what the jets take right now
     double stern_bump_mps_{};   // the last touch
     bool stern_found_{};
+    double tow_s_{}, tow_fast_{};      // seconds in tow, 0 when not; a save holds the drift, and the tow is called again
     bool docking_{}, latched_{};
     std::optional<LegacyBody> legacy_{};   // the body the player is not in, once there are two
     std::optional<DiggerWheel> digger_;
@@ -8697,7 +8741,7 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); own_wheel_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; tow_s_=0.0; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); own_wheel_.reset(); station_=false;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};

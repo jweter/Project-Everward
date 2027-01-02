@@ -85,6 +85,7 @@ public:
     bool set_flight_scheme(const String& id);
     bool start_docking();
     bool undock();
+    bool call_tow();
     Dictionary get_hauler() const;
     bool send_hauler(const String& cargo, bool keep_going);
     void recall_hauler();

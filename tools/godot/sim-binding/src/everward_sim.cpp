@@ -78,6 +78,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_flight_scheme","id"),&EverwardSim::set_flight_scheme);
     ClassDB::bind_method(D_METHOD("start_docking"),&EverwardSim::start_docking);
     ClassDB::bind_method(D_METHOD("undock"),&EverwardSim::undock);
+    ClassDB::bind_method(D_METHOD("call_tow"),&EverwardSim::call_tow);
     ClassDB::bind_method(D_METHOD("get_hauler"),&EverwardSim::get_hauler);
     ClassDB::bind_method(D_METHOD("send_hauler","cargo","keep_going"),&EverwardSim::send_hauler);
     ClassDB::bind_method(D_METHOD("recall_hauler"),&EverwardSim::recall_hauler);
@@ -2503,6 +2504,7 @@ bool EverwardSim::fly(const Vector3& push,const Vector3& turn,bool brake) {
 bool EverwardSim::set_flight_scheme(const String& id) { return core_.set_flight_scheme(id.utf8().get_data()); }
 bool EverwardSim::start_docking() { return core_.start_docking(); }
 bool EverwardSim::undock() { return core_.undock(); }
+bool EverwardSim::call_tow() { return core_.call_tow(); }
 bool EverwardSim::send_hauler(const String& cargo, bool keep_going) { return core_.send_hauler(cargo.utf8().get_data(), keep_going); }
 void EverwardSim::recall_hauler() { core_.recall_hauler(); }
 bool EverwardSim::order_dock(bool on) { return core_.order_dock(on); }
@@ -2982,6 +2984,7 @@ Dictionary EverwardSim::get_flight() const {
         d["rock_m"]=three(rock_centre_m); d["rock_gap_m"]=core_.voyage().under_way() ? 1e6 : place_gap_m(w,core_.voyage().at); d["rock_found"]=core_.place_found();
         d["rock_near_m"]=rock_reach_m;
     }
+    d["adrift"]=core_.adrift(); d["towing"]=core_.towing();
     d["docking"]=core_.docking(); d["latched"]=core_.latched(); d["docked"]=core_.docked();
     d["dock_blocker"]=String::utf8(core_.dock_blocker().c_str()); d["stern_gas_kg"]=core_.stern_gas_kg(); d["stern_gas_full_kg"]=stern_gas_full_kg; d["stern_fan_w"]=stern_fan_peak_w;
     return d;

@@ -1400,16 +1400,21 @@ func joined_keys() -> Array:
 	var keys: Array = [["Q", "your own eye" if from_stern else "your stern's eye"]]
 	if can_weld():
 		keys.append(["G", "weld the break"])
-	elif float(hauling.get("weld_share", 0.0)) <= 0.0:
-		keys.append(["G", "let go"])
 	if not hauling.is_empty() and not bool(hauling["ordered"]):
 		keys.append(["H", "hauler for hull plates" if next_cargo() == "plates" else "hauler for gas"])
 	keys.append_array([["T", "time-lapse"], ["B", "flight log"], ["Tab", "onboard computer"]])
 	return keys
 
+## Too little gas to get anywhere, and the hauler at home can come for it (docs/NO_LOST_PROGRESS.md).
+func adrift() -> bool:
+	return bool(info.get("adrift", false))
+
+func towing() -> bool:
+	return bool(info.get("towing", false))
+
 ## Everything the pilot can press, once there is something to steer.
 func flying_keys() -> Array:
-	if arriving > 0.0:
+	if arriving > 0.0 or towing():
 		return []
 	if wheel.driving():
 		return wheel.key_list(dug)
@@ -1417,6 +1422,8 @@ func flying_keys() -> Array:
 		return fleet.keys(String(info["scheme_name"])) + [["Tab", "onboard computer"]]
 	if tug.flying():
 		return tug.key_list()
+	if adrift() and not jose.on:
+		return [["H", "call the hauler to tow you"], ["Space", "stop"], ["B", "flight log"], ["Tab", "onboard computer"]]
 	var keys: Array = [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", String(info["scheme_name"])]]
 	if whole():
 		if held_still():
@@ -1541,6 +1548,10 @@ func order() -> String:
 		return try_engine().left(1).to_upper() + try_engine().substr(1)
 	if arriving > 0.0:
 		return ""
+	if towing():
+		return "The hauler has you in tow, and brings you in"
+	if adrift():
+		return ("The tank is empty. " if float(info["gas_kg"]) <= 0.05 else "The gas is as good as gone. ") + "Press H: your hauler comes and tows you"
 	if in_ring:
 		return leave_ring().left(1).to_upper() + leave_ring().substr(1)
 	if jose.on:
@@ -1569,6 +1580,10 @@ func brisk() -> float:
 ## One plain instruction, for the view and for the NEXT card. It stands until it is
 ## done, so that nobody has to tap a key at the edge of a limit.
 func advice() -> String:
+	if towing():
+		return "watch"
+	if adrift():
+		return "press H: your hauler comes and tows you"
 	if said == "" and not info.is_empty():
 		_think()
 	return said
@@ -1645,7 +1660,7 @@ func _think() -> void:
 		doing = "push"
 	match doing:
 		"empty":
-			said = "Out of gas. Open Saves [F5] to review your checkpoints"
+			said = "the tank is empty: coast"
 		"stop":
 			said = "hold Space to stop beside it"
 		"slow":
