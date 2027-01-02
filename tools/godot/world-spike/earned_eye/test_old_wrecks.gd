@@ -79,8 +79,8 @@ func count_beats(light: OmniLight3D) -> int:
 			wait(0.5)
 	return most
 
-var words := RegEx.create_from_string("press (Y|J|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
-var codes := {"Y":KEY_Y, "J":KEY_J, "T":KEY_T, "W":KEY_W, "A":KEY_A, "D":KEY_D, "Z":KEY_Z, "C":KEY_C, "R":KEY_R, "F":KEY_F, "Space":KEY_SPACE, "the up arrow":KEY_UP, "the down arrow":KEY_DOWN}
+var words := RegEx.create_from_string("press (Y|J|T|H)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+var codes := {"Y":KEY_Y, "J":KEY_J, "T":KEY_T, "H":KEY_H, "W":KEY_W, "A":KEY_A, "D":KEY_D, "Z":KEY_Z, "C":KEY_C, "R":KEY_R, "F":KEY_F, "Space":KEY_SPACE, "the up arrow":KEY_UP, "the down arrow":KEY_DOWN}
 var order: Array = []
 ## Does what the card says until this is so.
 func as_told(done: Callable, most := 900.0) -> float:
@@ -135,6 +135,59 @@ func as_told(done: Callable, most := 900.0) -> float:
 	check(clock < most, "the card led there: " + next())
 	check(hits < 0.6, "it never strikes anything hard: %.2f m/s" % hits)
 	return clock
+
+## Floating Ring Mk I (docs/FLOATING_RING_MK1.md): what the pale ship knew, made, tried and trusted, led by the card.
+func ring_for_the_engine() -> void:
+	var sim = eye.sim
+	var flight = eye.free_flight
+	check("press O" in next() and flight.ring()["can"], "the card says that something can be built: " + next())
+	eye.terminal.menu.hide()
+	var plain_need := float(sim.get_voyage()["places"][0]["need_kg"])
+	press(KEY_O)
+	var notes: CanvasLayer = eye.wreck_notes
+	check(notes.build_button != null and eye.get_viewport().gui_get_focus_owner() == notes.build_button, "its button is ready under the hand")
+	notes.build_button.pressed.emit()
+	check(notes.build_button == null and sim.get_old_wrecks()["ring"]["asked"], "one press orders it")
+	notes.close()
+	wait(1.0)
+	check("press J" in next() and ("dock has iron" in next() or "being made" in next()), "and the card goes on: " + next())
+	eye.terminal.menu.hide()
+	press(KEY_J)
+	eye.voyage_desk.rows[0]["go"].pressed.emit()
+	wait(0.2)
+	as_told(func(): return sim.get_voyage()["home"])
+	as_told(func(): return flight.ring()["made"])
+	check(flight.ring()["made"], "at home it is made")
+	wait(0.5)
+	check(flight.float_ring != null and flight.float_ring.visible and flight.float_ring.get_parent() == flight.aft, "and it floats round the engine")
+	if not flight.ring()["proven"]:
+		as_told(func(): return flight.ring()["proven"])
+		check(flight.ring_watched, "the dock's eye watched its first fire")
+	press(KEY_SPACE)
+	wait(8.0)
+	press(KEY_SPACE, false)
+	check(int(Achievements.read(eye)["float-ring"]["n"]) == 1 and not "ring" in next(), "it counts as won, and the card moves on: " + next())
+	eye.terminal.menu.hide()
+	# The line under the picture, the heat, letting go and rising again.
+	press(KEY_W)
+	wait(2.0)
+	check(flight.ring()["holds"] and "% hot" in flight.prompt() and flight.float_ring.hold > 0.9, "it holds while W is down: " + flight.prompt())
+	for i in range(200):
+		if flight.ring()["dropped"]:
+			break
+		wait(0.1)
+	wait(1.0)
+	check(flight.ring()["dropped"] and "Ring down" in flight.prompt() and flight.float_ring.up < 0.1 and flight.fire.strength > 0.9, "too hot, it lies down, and the engine burns on: " + flight.prompt())
+	press(KEY_W, false)
+	press(KEY_SPACE)
+	wait(70.0)
+	press(KEY_SPACE, false)
+	check(not flight.ring()["dropped"] and flight.float_ring.up > 0.9, "cool again, it rises")
+	var kept: String = sim.save_json()
+	if "--keep" in OS.get_cmdline_user_args():
+		FileAccess.open("user://ring_save.json", FileAccess.WRITE).store_string(kept)
+	check(sim.load_json(kept) and sim.save_json() == kept and sim.get_old_wrecks()["ring"]["proven"], "and the save keeps it")
+	check(plain_need > 0.0, "the ways have a price")
 
 func run() -> void:
 	root.size = Vector2i(1280, 720)
@@ -206,6 +259,7 @@ func run() -> void:
 	check("veyrith" in all and "aethren" in all and not "evil" in all and not "enem" in all, "both have a name, and neither is the villain")
 	check(int(Achievements.read(eye)["old-record"]["n"]) == 2 and int(Achievements.read(eye)["old-whole"]["n"]) == 1, "the finds are counted")
 	check(not flight.to_old and not flight.flying_keys().any(func(k): return k[0] == "Y"), "there is nothing left to fly to")
+	ring_for_the_engine()
 	# The thinking in a frame must stay small.
 	var t0 := Time.get_ticks_usec()
 	for i in range(50):

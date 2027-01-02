@@ -150,6 +150,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("forget_voyage"),&EverwardSim::forget_voyage);
     ClassDB::bind_method(D_METHOD("get_old_wrecks"),&EverwardSim::get_old_wrecks);
     ClassDB::bind_method(D_METHOD("get_wreck_limbs"),&EverwardSim::get_wreck_limbs);
+    ClassDB::bind_method(D_METHOD("ask_float_ring"),&EverwardSim::ask_float_ring);
     ClassDB::bind_method(D_METHOD("flash_at_wreck"),&EverwardSim::flash_at_wreck);
     ClassDB::bind_method(D_METHOD("get_living_world"),&EverwardSim::get_living_world);
     ClassDB::bind_method(D_METHOD("get_world_sky"),&EverwardSim::get_world_sky);
@@ -3041,7 +3042,7 @@ Dictionary EverwardSim::get_voyage() const {
         if (i>=0 && v.been[static_cast<std::size_t>(i)]) ++been;
         q["dug_kg"]=i<0 ? 0.0 : v.dug_kg[static_cast<std::size_t>(i)];
         q["here"]=i==v.at && !v.under_way();
-        if (i!=v.at) {q["way_s"]=voyage_way_s(v.at,i); q["burn_mps"]=voyage_burn_mps(v.at,i,mps); q["need_kg"]=voyage_need_kg(v.at,i,mps,mass,core_.ship_craft().exhaust_mps);}
+        if (i!=v.at) {q["way_s"]=voyage_way_s(v.at,i); q["burn_mps"]=voyage_burn_mps(v.at,i,mps); q["need_kg"]=voyage_need_kg(v.at,i,mps,mass,core_.way_exhaust_mps());}
         q["blocker"]=String::utf8(core_.voyage_blocker(i).c_str());
         places.push_back(q);
     }
@@ -3073,6 +3074,11 @@ Dictionary EverwardSim::get_old_wrecks() const {
         traces.push_back(q);
     }
     d["traces"]=traces;
+    const auto& r=w.ring; Dictionary g;
+    g["can"]=core_.ring_blocker().empty(); g["asked"]=r.asked; g["paid"]=r.paid(); g["iron_kg"]=ring_iron_kg; g["iron_have_kg"]=core_.ring_iron_have_kg();
+    g["make_s"]=ring_make_s; g["left_s"]=ring_make_s-r.made_s; g["made"]=r.made(); g["proven"]=r.proven(); g["proof_s"]=ring_proof_s; g["held_s"]=r.held_s;
+    g["holds"]=core_.ring_holds(); g["dropped"]=r.dropped; g["hot"]=r.hot(); g["temp_c"]=r.temp_k-273.15; g["back"]=(ring_back_k-ring_cold_k)/(ring_limit_k-ring_cold_k);
+    d["ring"]=g;
     return d;
 }
 // What is solid of them: {kind, species, points (Vector4: place from their middle, thickness)}.
@@ -3086,6 +3092,8 @@ Array EverwardSim::get_wreck_limbs() const {
     }
     return out;
 }
+// Floating Ring Mk I (docs/FLOATING_RING_MK1.md).
+bool EverwardSim::ask_float_ring() {return core_.ask_ring();}
 bool EverwardSim::flash_at_wreck() {return core_.flash_at_wreck();}
 // Living World Mk I (docs/LIVING_WORLD_MK1.md).
 Dictionary EverwardSim::get_living_world() const {

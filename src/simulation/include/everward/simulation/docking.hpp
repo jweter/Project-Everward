@@ -146,7 +146,7 @@ struct OrbitStay {
     LivingWorld world{};          // the planet with life, and what is known of it (living_world.hpp)
     std::optional<LegacyBody> legacy{};   // there once the player has moved: the one of the two nobody is in
     NewWorlds worlds{};           // the worlds found in the sky, and what was done on them (new_worlds.hpp)
-    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg - worlds.paid_own_kg; }
+    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg - worlds.paid_own_kg - wrecks.ring.own_kg; }
     OldWrecks wrecks{};           // what is known of the two above the great rock (old_wrecks_log.hpp)
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
