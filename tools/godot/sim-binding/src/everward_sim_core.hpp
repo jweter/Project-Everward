@@ -5215,7 +5215,7 @@ public:
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
         // A level can cost more than the stores hold: then waiting never helps, so it says what does.
-        if ((what=="center" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
+        if ((what=="center" || what=="seed" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
             return why+", and the stores hold "+std::to_string(static_cast<int>(dock_.iron_room_kg()))+" kg. Make more room, or bring the probe beside the rock to add its own";
         return why;
     }
@@ -5309,6 +5309,13 @@ public:
         for (std::size_t i=0;i<light_jobs.size();++i) if (light_jobs[i]==job) {works_.station.light=static_cast<int>(i); return true;}
         return false;
     }
+    // Star Swarm Mk I (docs/STAR_SWARM_MK1.md): where a seed goes, and what the yards there make.
+    bool send_seed(std::string_view stone) {return seed_send(works_.station.swarm,sun_stone(stone));}
+    bool order_yards(std::string_view stone,bool copying) {
+        for (auto& y:works_.station.swarm.yards)
+            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; return true;}
+        return false;
+    }
     bool order_survey(bool on) {
         if (works_.probes.empty()) return false;
         works_.surveying=on;
@@ -5316,6 +5323,12 @@ public:
     }
     // Freight Mk I (docs/FREIGHT_MK1.md): there and back between the dock and a place that was visited.
     // The factory's list decides where they go while it works.
+    // Build List Mk I (docs/BUILD_LIST_MK1.md)
+    bool list_build(std::string_view what) {return dock_.done() && build_list_add(works_,what);}
+    bool list_sooner(int i) {return build_list_sooner(works_,i);}
+    bool list_drop(int i) {return build_list_drop(works_,i);}
+    bool list_work(bool on) {return dock_.done() && build_list_work(works_,on);}
+    [[nodiscard]] std::string list_wait() const {return build_list_wait(works_,dock_,own_iron_kg());}
     bool order_freight(int which,int body) {return which>=0 && !works_.factory.working && freight_order(works_,static_cast<std::size_t>(which),body);}
     // Factory Mk I (docs/FACTORY_MK1.md): how many of each to keep, and where the freighters go.
     bool order_factory(std::string_view what,int body,int n) {return factory_order(works_,what,body,n);}
@@ -5434,7 +5447,7 @@ public:
         s.at.velocity_mps=s.at.rate_rps={}; s.tow_s=0.0;
         return true;
     }
-    [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_));}
+    [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_,dock_));}
     [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m);}
     [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
@@ -6994,8 +7007,8 @@ public:
             if (tug_ && tug_step_v1(*tug_,dt)) {station_place(works_.station); tug_.reset();}
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
-                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
-            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); collectors_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
+                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_,dock_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); build_list_step_v1(works_,dock_,own_iron_kg()); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); collectors_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);

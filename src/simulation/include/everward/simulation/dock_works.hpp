@@ -113,8 +113,16 @@ struct Factory {
     [[nodiscard]] int freighters() const { return routes[0] + routes[1] + routes[2] + routes[3]; }
     [[nodiscard]] bool plain() const { return !built && !working && diggers == 0 && probes == 0 && silos == 0 && freighters() == 0; }
 };
+// Build List Mk I (docs/BUILD_LIST_MK1.md): what the dock takes up one after the other by itself, and
+// what the freighters fetch for.
+inline constexpr std::size_t build_list_most = 8;
+struct BuildList {
+    std::vector<std::string> what;
+    bool working{};
+    [[nodiscard]] bool plain() const { return what.empty() && !working; }
+};
 struct DockWorks {
-    std::string making;              // "", "digger", "survey", "freighter", "engine", "factory", "silo", "ear", "center" or one of station_kinds
+    std::string making;              // "", "digger", "survey", "freighter", "engine", "factory", "silo", "ear", "center", "seed" or one of station_kinds
     double make_s{};
     int diggers{};
     std::size_t order{};             // of dig_orders
@@ -131,6 +139,7 @@ struct DockWorks {
     Shipyard yard;                   // the ship behind the dock (shipyard.hpp)
     ControlCenter center;            // control_center.hpp
     Station station;                 // station.hpp
+    BuildList list;
     Successor child;
     FarFamily family;                // those that have left (far_family.hpp)
     Successor body;                  // the one the player moved into (change_of_body.hpp)
@@ -140,20 +149,21 @@ struct DockWorks {
     double paid_iron_kg{}, paid_gas_kg{};   // of what it cost, from the probe; the rest came from the dock's stores
     [[nodiscard]] int center_paid() const { return center.level + (making == "center"); }
     [[nodiscard]] int modules_paid() const { return station.out() + (station_kind(making) >= 0); }
+    [[nodiscard]] int seeds_paid() const { return station.swarm.out() + (making == "seed"); }
     [[nodiscard]] double cost_iron_kg() const {
         return digger_iron_kg * (diggers + (making == "digger")) + survey_iron_kg * (static_cast<double>(probes.size()) + (making == "survey"))
              + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0)
              + (factory.built || making == "factory" ? factory_iron_kg : 0.0) + silo_iron_kg * (silos + (making == "silo"))
              + (family.ear || making == "ear" ? ear_iron_kg : 0.0)
              + yard.cost_iron_kg()
-             + center_iron_total_kg(center_paid()) + program_iron_kg * center.paid_steps() + module_iron_total_kg(modules_paid()) + collector_iron_kg * station.collectors_paid()
+             + center_iron_total_kg(center_paid()) + program_iron_kg * center.paid_steps() + module_iron_total_kg(modules_paid()) + collector_iron_kg * station.collectors_paid() + seed_iron_total_kg(seeds_paid())
              + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
     }
     [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0) + successor_gas_kg * gone_before() + program_gas_kg * center.paid_steps() + yard.tanked_kg; }
     // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
         double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0) - (factory.built || making == "factory" ? factory_heavy_kg : 0.0);
-        kg += family.got_heavy_kg - center_heavy_total_kg(center_paid()) + station.foundry_kg - module_heavy_kg * modules_paid();
+        kg += family.got_heavy_kg - center_heavy_total_kg(center_paid()) + station.foundry_kg - module_heavy_kg * modules_paid() - seed_heavy_kg * seeds_paid();
         kg -= yard.cost_heavy_kg();
         kg -= successor_piece_heavy_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
         for (std::size_t i = 0; i < trips.size(); ++i) kg += static_cast<double>(trips[i]) * freight_load_kg * orbit_bodies[i].heavy;
@@ -198,7 +208,7 @@ inline bool designs_valid(const DockWorks& w) {
 }
 inline double works_make_s(const DockWorks& w) {
     const std::string_view what = w.making;
-    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : what == "silo" ? silo_make_s : what == "ear" ? ear_make_s : what == "center" ? center_level_s(w.center.level + 1) : station_kind(what) >= 0 ? module_make_s : 0.0;
+    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : what == "silo" ? silo_make_s : what == "ear" ? ear_make_s : what == "center" ? center_level_s(w.center.level + 1) : station_kind(what) >= 0 ? module_make_s : what == "seed" ? seed_make_s : 0.0;
 }
 // There, a load dug, and home again.
 inline double freight_trip_s(int body) { return 2.0 * survey_way_s(-1, body) + freight_dig_s; }
@@ -225,9 +235,12 @@ inline bool factory_valid(const DockWorks& w) {
     for (std::size_t i = 0; i < f.routes.size(); ++i) if (f.routes[i] < 0 || f.routes[i] > static_cast<int>(w.freighters_most()) || (f.routes[i] > 0 && !w.seen[i])) return false;
     return f.freighters() <= static_cast<int>(w.freighters_most());
 }
+inline bool build_list_takes(std::string_view what) { return what == "center" || what == "silo" || what == "seed" || station_kind(what) >= 0; }
 inline bool works_valid(const DockWorks& w) {
+    if (!w.list.plain() && (w.center.level < 1 || w.list.what.size() > build_list_most || !std::all_of(w.list.what.begin(), w.list.what.end(), [](const auto& x) { return build_list_takes(x); }))) return false;
     if (!w.making.empty() && works_make_s(w) <= 0.0) return false;
     if (!station_valid(w.station) || w.modules_paid() > station_places(w.center.level) || (w.station.adrift >= 0 && station_kind(w.making) >= 0)) return false;
+    if (const auto& s = w.station.swarm; w.seeds_paid() > 0 && (w.center.level < seed_center_level || w.station.collectors < collectors_each || w.seeds_paid() > static_cast<int>(sun_stones.size()) || (s.seed && w.making == "seed"))) return false;
     if (!center_valid(w.center) || (w.making == "center" && w.center.level >= center_level_most)) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
     for (const auto& d : w.yard.drawings) if (!successor_name_ok(d.name)) return false;
@@ -263,7 +276,7 @@ inline bool works_valid(const DockWorks& w) {
 }
 // Why it cannot make one now, "" when it can.
 inline std::string works_blocker(const DockWorks& w, std::string_view what, double iron_kg, double gas_kg) {
-    if (!w.making.empty()) return "It is making " + std::string(w.making == "digger" ? "a digger" : w.making == "survey" ? "a survey probe" : w.making == "freighter" ? "a freighter" : w.making == "factory" ? "the factory hall" : w.making == "silo" ? "a store room" : w.making == "ear" ? "a dish to listen with" : w.making == "center" ? "the control center" : w.making == "foundry" ? "a foundry" : w.making == "laboratory" ? "a laboratory" : w.making == "hangar" ? "a hangar" : w.making == "observatory" ? "an observatory" : w.making == "receiver" ? "a sun station" : "the parts for the main engine") + " already";
+    if (!w.making.empty()) return "It is making " + std::string(w.making == "digger" ? "a digger" : w.making == "survey" ? "a survey probe" : w.making == "freighter" ? "a freighter" : w.making == "factory" ? "the factory hall" : w.making == "silo" ? "a store room" : w.making == "ear" ? "a dish to listen with" : w.making == "center" ? "the control center" : w.making == "foundry" ? "a foundry" : w.making == "laboratory" ? "a laboratory" : w.making == "hangar" ? "a hangar" : w.making == "observatory" ? "an observatory" : w.making == "receiver" ? "a sun station" : w.making == "seed" ? "a seed for the sun" : "the parts for the main engine") + " already";
     if (what == "digger") {
         if (w.diggers >= digger_most) return "There is room for three diggers, and it has them";
         if (iron_kg + 1e-9 < digger_iron_kg) return "A digger takes " + std::to_string(static_cast<int>(digger_iron_kg)) + " kg of iron";
@@ -319,6 +332,17 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
         if (iron_kg + 1e-9 < module_iron_at_kg(next)) return "The next module takes " + kg(module_iron_at_kg(next)) + " of iron";
         return {};
     }
+    if (what == "seed") {
+        const auto& s = w.station.swarm;
+        if (w.station.count(4) < 1) return "Build a sun station first";
+        if (w.center.level < seed_center_level) return "Level " + std::to_string(seed_center_level) + " of the control center can work a seed out";
+        if (w.station.collectors < collectors_each) return "Learn on your own mirrors first: " + std::to_string(w.station.collectors) + " of " + std::to_string(collectors_each) + " fly";
+        if (s.seed) return "A seed is ready: send it";
+        if (s.yards.size() >= sun_stones.size()) return "Your yards are at every stone";
+        if (w.heavy_kg() + 1e-9 < seed_heavy_kg) return "A seed takes " + kg(seed_heavy_kg) + " of heavy metal: have a freighter bring it";
+        if (iron_kg + 1e-9 < seed_iron_at_kg(s.out() + 1)) return "A seed takes " + kg(seed_iron_at_kg(s.out() + 1)) + " of iron";
+        return {};
+    }
     if (what != "survey") return "It cannot make that";
     if (w.probes.size() >= survey_most) return "Both survey probes are made";
     if (iron_kg + 1e-9 < survey_iron_kg) return "A survey probe takes " + std::to_string(static_cast<int>(survey_iron_kg)) + " kg of iron";
@@ -336,7 +360,7 @@ inline WorksBill works_pay(DockWorks& w, SpaceDock& d, double iron, double gas) 
 }
 // Begins one.
 inline WorksBill works_begin(DockWorks& w, SpaceDock& d, std::string_view what) {
-    const double iron = what == "digger" ? digger_iron_kg : what == "survey" ? survey_iron_kg : what == "freighter" ? freighter_iron_kg : what == "factory" ? factory_iron_kg : what == "silo" ? silo_iron_kg : what == "ear" ? ear_iron_kg : what == "center" ? center_level_iron_kg(w.center.level + 1) : station_kind(what) >= 0 ? module_iron_at_kg(w.station.out() + 1) : engine_iron_kg;
+    const double iron = what == "digger" ? digger_iron_kg : what == "survey" ? survey_iron_kg : what == "freighter" ? freighter_iron_kg : what == "factory" ? factory_iron_kg : what == "silo" ? silo_iron_kg : what == "ear" ? ear_iron_kg : what == "center" ? center_level_iron_kg(w.center.level + 1) : station_kind(what) >= 0 ? module_iron_at_kg(w.station.out() + 1) : what == "seed" ? seed_iron_at_kg(w.station.swarm.out() + 1) : engine_iron_kg;
     const double gas = what == "survey" ? survey_gas_kg : what == "freighter" ? freighter_gas_kg : 0.0;
     w.making = what; w.make_s = 0.0;
     return works_pay(w, d, iron, gas);
@@ -362,6 +386,7 @@ inline void works_step_v1(DockWorks& w, double dt) {
             else if (w.making == "ear") w.family.ear = true;
             else if (w.making == "center") ++w.center.level;
             else if (const int kind = station_kind(w.making); kind >= 0) w.station.adrift = kind;
+            else if (w.making == "seed") w.station.swarm.seed = true;
             else w.engine = true;
             w.making.clear(); w.make_s = 0.0;
         }
@@ -392,10 +417,46 @@ inline bool freight_order(DockWorks& w, std::size_t which, int body) {
     w.freighters[which].bound = body;
     return true;
 }
+// What each thing on the build list will take, when those before it are made.
+struct BuildCost { double iron_kg{}, heavy_kg{}, make_s{}; };
+inline std::vector<BuildCost> build_costs(const DockWorks& w) {
+    std::vector<BuildCost> out;
+    int level = w.center_paid(), modules = w.modules_paid(), seeds = w.seeds_paid();
+    for (const auto& x : w.list.what) {
+        if (x == "center") { ++level; out.push_back({center_level_iron_kg(level), center_level_heavy_kg(level), center_make_s * level}); }
+        else if (x == "silo") out.push_back({silo_iron_kg, 0.0, silo_make_s});
+        else if (x == "seed") out.push_back({seed_iron_at_kg(++seeds), seed_heavy_kg, seed_make_s});
+        else out.push_back({module_iron_at_kg(++modules), module_heavy_kg, module_make_s});
+    }
+    return out;
+}
+inline bool build_list_on(const DockWorks& w) { return w.list.working && !w.list.what.empty(); }
+// A child that grows in the ring comes before all of it.
+inline double build_list_keeps_iron_kg(const DockWorks& w) { return !build_list_on(w) || (w.child.begun() && !w.child.whole()) ? 0.0 : build_costs(w).front().iron_kg; }
+// Where the freighters go for it: -1 when nothing is short, or nobody knows a place that has it.
+// What is on its way home already counts, so they do not all go for the same last load.
+inline int build_list_fetch(const DockWorks& w, const SpaceDock& d) {
+    if (!build_list_on(w) || (w.child.begun() && !w.child.whole())) return -1;
+    const auto cost = build_costs(w).front();
+    double heavy = w.heavy_kg(), iron = d.iron_kg;
+    for (const auto& f : w.freighters) if (f.leg != FreightLeg::home) {
+        heavy += freight_load_kg * orbit_bodies[static_cast<std::size_t>(f.body)].heavy; iron += freight_load_kg * orbit_bodies[static_cast<std::size_t>(f.body)].iron;
+    }
+    const bool dense = heavy + 1e-9 < cost.heavy_kg;
+    if (!dense && iron + 1e-9 >= std::min(cost.iron_kg, d.iron_room_kg())) return -1;
+    int best = -1; double most = 0.0;
+    for (std::size_t i = 0; i < orbit_bodies.size(); ++i) if (w.seen[i]) {
+        const double rate = (dense ? orbit_bodies[i].heavy : orbit_bodies[i].iron) / freight_trip_s(static_cast<int>(i));
+        if (rate > most) { most = rate; best = static_cast<int>(i); }
+    }
+    return best;
+}
+// Where the next one that lies at the dock goes: for the list, or else where the player sends it.
+inline int freight_next(const DockWorks& w, const SpaceDock& d, const Freighter& f) { const int to = build_list_fetch(w, d); return to >= 0 ? to : f.bound; }
 // What the dock holds back from the probe so that those waiting can leave.
-inline double freight_keep_gas_kg(const DockWorks& w) {
+inline double freight_keep_gas_kg(const DockWorks& w, const SpaceDock& d) {
     double kg = 0.0;
-    for (const auto& f : w.freighters) if (f.leg == FreightLeg::home && f.bound >= 0) kg += freight_fuel_kg;
+    for (const auto& f : w.freighters) if (f.leg == FreightLeg::home && freight_next(w, d, f) >= 0) kg += freight_fuel_kg;
     return kg;
 }
 inline std::int64_t freight_trips(const DockWorks& w) { return w.trips[0] + w.trips[1] + w.trips[2] + w.trips[3]; }
@@ -422,9 +483,10 @@ inline double freight_busy_s(const DockWorks& w) {
 inline void freight_step_v1(DockWorks& w, SpaceDock& d, double dt) {
     for (auto& f : w.freighters) {
         if (f.leg == FreightLeg::home) {
-            if (f.bound < 0 || d.gas_kg + 1e-9 < freight_fuel_kg) continue;
+            const int to = freight_next(w, d, f);
+            if (to < 0 || d.gas_kg + 1e-9 < freight_fuel_kg) continue;
             d.gas_kg = std::max(0.0, d.gas_kg - freight_fuel_kg);
-            f.body = f.bound; f.leg = FreightLeg::out; f.left_s = survey_way_s(-1, f.body);
+            f.body = to; f.leg = FreightLeg::out; f.left_s = survey_way_s(-1, f.body);
             continue;
         }
         f.left_s -= dt * w.center.freight_gain();
@@ -455,14 +517,19 @@ inline FactoryNeed factory_missing(const DockWorks& w) {
 }
 // The next probe is worth more than any machine: while one grows in the ring, the iron is for it.
 inline bool factory_gives_way(const DockWorks& w) { return w.child.begun() && !w.child.whole(); }
-// The dock keeps this much for the factory when the probe lies beside it.
-inline FactoryNeed factory_keeps(const DockWorks& w) { return factory_gives_way(w) ? FactoryNeed{} : factory_missing(w); }
+// The dock keeps this much for the factory and the build list when the probe lies beside it.
+inline FactoryNeed factory_keeps(const DockWorks& w) {
+    if (factory_gives_way(w)) return {};
+    auto need = factory_missing(w);
+    need.iron_kg += build_list_keeps_iron_kg(w);
+    return need;
+}
 // What it waits for, "" when it has nothing to wait for.
 inline std::string factory_wait(const DockWorks& w, const SpaceDock& d) {
     const auto need = factory_missing(w);
     if (need.what.empty() || !w.making.empty()) return {};
     if (factory_gives_way(w)) return "The iron goes to " + w.child.name + " first";
-    return works_blocker(w, need.what, d.iron_kg, d.gas_kg - freight_keep_gas_kg(w));
+    return works_blocker(w, need.what, d.iron_kg, d.gas_kg - freight_keep_gas_kg(w, d));
 }
 inline bool factory_order(DockWorks& w, std::string_view what, int body, int n) {
     if (!w.factory.built) return false;
@@ -498,6 +565,58 @@ inline void factory_step_v1(DockWorks& w, SpaceDock& d) {
     const auto need = factory_missing(w);
     if (need.what.empty() || !w.making.empty() || !factory_wait(w, d).empty()) return;
     works_begin(w, d, need.what);
+}
+// ---- Build List Mk I. What the first on it waits for, "" when the dock can take it up.
+inline std::string build_list_wait(const DockWorks& w, const SpaceDock& d, double own_iron_kg) {
+    if (w.list.what.empty()) return {};
+    if (w.child.begun() && !w.child.whole()) return "The metal goes to " + w.child.name + " first";
+    const auto& next = w.list.what.front();
+    const auto why = works_blocker(w, next, d.iron_kg + std::max(0.0, own_iron_kg), d.gas_kg);
+    const double iron = build_costs(w).front().iron_kg;
+    // More than the stores can ever hold: then waiting does not help, so it says what does.
+    if (why.ends_with("of iron") && iron > d.iron_room_kg() + std::max(0.0, own_iron_kg))
+        return why + ", and the stores hold " + std::to_string(static_cast<int>(d.iron_room_kg())) + " kg. Make more room, or bring the probe beside the rock to add its own";
+    return why;
+}
+// Why one more of it cannot go on the list, "" when it can. What it will still wait for is no reason.
+inline std::string build_list_blocker(const DockWorks& w, std::string_view what) {
+    if (!build_list_takes(what)) return "It cannot make that";
+    if (w.center.level < 1) return "Build the control center first";
+    if (w.list.what.size() >= build_list_most) return "The list is full";
+    const auto listed = [&](auto is) { return static_cast<int>(std::count_if(w.list.what.begin(), w.list.what.end(), is)); };
+    if (station_kind(what) >= 0 && w.modules_paid() + listed([](const auto& x) { return station_kind(x) >= 0; }) >= station_places_most) return "Every place on the boom is taken";
+    if (what == "silo" && !w.factory.built) return "Only the factory makes store rooms";
+    if (what == "silo" && w.silos + (w.making == "silo") + listed([](const auto& x) { return x == "silo"; }) >= silo_most) return "The ring has no place for another";
+    if (what == "seed" && w.seeds_paid() + listed([](const auto& x) { return x == "seed"; }) >= static_cast<int>(sun_stones.size())) return "There is one for every stone";
+    return {};
+}
+inline bool build_list_add(DockWorks& w, std::string_view what) {
+    if (!build_list_blocker(w, what).empty()) return false;
+    w.list.what.emplace_back(what);
+    return true;
+}
+// One step toward the front, or off the list.
+inline bool build_list_sooner(DockWorks& w, int i) {
+    if (i < 1 || i >= static_cast<int>(w.list.what.size())) return false;
+    std::swap(w.list.what[static_cast<std::size_t>(i)], w.list.what[static_cast<std::size_t>(i - 1)]);
+    return true;
+}
+inline bool build_list_drop(DockWorks& w, int i) {
+    if (i < 0 || i >= static_cast<int>(w.list.what.size())) return false;
+    w.list.what.erase(w.list.what.begin() + i);
+    return true;
+}
+inline bool build_list_work(DockWorks& w, bool on) {
+    if (w.center.level < 1) return false;
+    w.list.working = on;
+    return true;
+}
+// The factory's machines come first: they are small, and they help with the rest.
+inline void build_list_step_v1(DockWorks& w, SpaceDock& d, double own_iron_kg) {
+    if (!build_list_on(w) || !w.making.empty() || !build_list_wait(w, d, own_iron_kg).empty()) return;
+    const std::string what = w.list.what.front();
+    w.list.what.erase(w.list.what.begin());
+    works_begin(w, d, what);
 }
 // ---- Shipyard Mk I. An order begins by itself when its metal is there. A child in the ring goes first.
 inline bool yard_gives_way(const DockWorks& w) { return w.child.begun() && !w.child.whole(); }
@@ -559,8 +678,8 @@ inline void center_work_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, doubl
     // What the player ordered for the yard comes first as well.
     const double ship = w.yard.next != yard_none && w.yard.making == yard_none ? yard_iron_kg(w.yard.next) : w.yard.berth_busy() ? berth_reserve_kg : 0.0;
     const double spare = std::max(0.0, d.iron_kg - need.iron_kg - std::max(0.0, ship - std::max(0.0, own_iron_kg)));
-    const double own = std::max(0.0, own_iron_kg - std::max(ship, center_level_iron_kg(w.center.level + 1)));
-    if (next < 0 || !program_blocker(w.center, next, spare + own, d.gas_kg - need.gas_kg - freight_keep_gas_kg(w)).empty()) return;
+    const double own = std::max(0.0, own_iron_kg - std::max(ship, center_level_iron_kg(w.center.level + 1)) - build_list_keeps_iron_kg(w));
+    if (next < 0 || !program_blocker(w.center, next, spare + own, d.gas_kg - need.gas_kg - freight_keep_gas_kg(w, d)).empty()) return;
     const double iron = program_step_iron_kg(w.center, next), gas = program_step_gas_kg(w.center, next);
     const double from_dock = std::min(spare, iron);
     d.iron_kg -= from_dock; d.gas_kg -= gas;
@@ -580,7 +699,7 @@ inline std::string collectors_wait(const DockWorks& w, double spare_kg) {
     return {};
 }
 inline double collectors_spare_kg(const DockWorks& w, const SpaceDock& d) { return std::max(0.0, d.iron_kg - factory_keeps(w).iron_kg); }
-inline double collectors_own_kg(const DockWorks& w, double own_iron_kg) { return std::max(0.0, own_iron_kg - center_level_iron_kg(w.center.level + 1)); }
+inline double collectors_own_kg(const DockWorks& w, double own_iron_kg) { return std::max(0.0, own_iron_kg - std::max(center_level_iron_kg(w.center.level + 1), build_list_keeps_iron_kg(w))); }
 inline void collectors_step_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, double dt) {
     auto& t = w.station;
     if (t.spin_s >= 0.0) {
