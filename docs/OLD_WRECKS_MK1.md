@@ -65,5 +65,6 @@ refuses unknown names, a look without a visit to the rock, and an answer to some
 
 ## Not built
 
-- Anything to take home. The finds are knowledge and a celebration, with no new part or material.
+- Anything of theirs to take home. What the pale ship knew can be built:
+  [Floating Ring Mk I](FLOATING_RING_MK1.md).
 - Living Veyrith or Aethren, their languages, or a choice between them.

@@ -19,7 +19,12 @@ const RECORDS := {
 	"core":["The pale ship's record", "The light took your four and gave back pictures: a dark ship comes out of the night, something grows out of it, and pale bows come apart. Under every picture runs the same row of lights. You read it as Aethren.", "That may be what they called themselves. They tell it like this: the others struck first."]}
 const LAST := ["What neither of them says", "Both records end with the fight. Neither has the eleven rings in it.", "They cannot both be right about who was first. What came afterwards stands in no record, only here, in what grew. Why they fought at all, nobody has told you."]
 
+## The first thing to be made from what was understood (docs/FLOATING_RING_MK1.md).
+const RING := ["A ring for your engine", "Eight blocks of crystal, set in your own workshop, float round the mouth of your main engine. Their field holds the jet, so the hottest gas touches nothing and can be hotter: 30% more push, and 30% more speed from every kilogram of gas.",
+	"The field takes 400 W while you burn. The blocks heat up, and after about eleven seconds without a rest they let go. Then the engine burns as before, until they have cooled and rise again."]
+
 var host: Node
+var build_button: Button
 var title: Label
 var list: VBoxContainer
 var scroll: ScrollContainer
@@ -96,14 +101,48 @@ func refresh() -> void:
 		_words(list, e[1], "", Look.INK)
 		_words(list, "It may be:  " + e[2], "", Look.ICE)
 		list.add_child(HSeparator.new())
+	build_button = null
+	var ring: Dictionary = info.get("ring", {})
+	if not ring.is_empty() and (ring["can"] or ring["asked"]):
+		var at := list.get_child_count()
+		_words(list, RING[0], "HeadingLabel")
+		_words(list, RING[1], "", Look.INK)
+		_words(list, RING[2], "", Look.ICE)
+		if ring["can"]:
+			build_button = Button.new()
+			build_button.text = "Build it: %.0f kg of iron" % float(ring["iron_kg"])
+			build_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			build_button.pressed.connect(build)
+			list.add_child(build_button)
+		_words(list, state(ring), "MutedLabel")
+		list.add_child(HSeparator.new())
+		for i in range(at, list.get_child_count()):      # what can be done stands first
+			list.move_child(list.get_child(i), i - at)
 	if list.get_child_count() == 0:
 		_words(list, "Nothing yet. Fly close, hold still and look at one thing at a time.", "", Look.INK)
+
+static func state(ring: Dictionary) -> String:
+	var have := "%.0f kg of iron on hand" % floorf(float(ring["iron_have_kg"]))
+	if not ring["asked"]:
+		return have
+	if not ring["paid"]:
+		return "Ordered. It begins once there are %.0f kg of iron. %s." % [float(ring["iron_kg"]), have]
+	if not ring["made"]:
+		return "It is being made, and takes another %.0f s. You can fly on." % ceilf(float(ring["left_s"]))
+	return "It holds. Your ship counts on it for every long way." if ring["proven"] else "It is ready. Burn your main engine for %.0f seconds to try it." % ceilf(float(ring["proof_s"]))
+
+func build() -> void:
+	if host.sim.ask_float_ring():
+		refresh()
+		close_button.grab_focus()
+		scroll.scroll_vertical = 0
 
 func open() -> void:
 	focus_before = get_viewport().gui_get_focus_owner()
 	refresh()
 	show()
-	close_button.grab_focus()
+	scroll.scroll_vertical = 0
+	(build_button if build_button != null else close_button).grab_focus()
 
 func close() -> void:
 	hide()

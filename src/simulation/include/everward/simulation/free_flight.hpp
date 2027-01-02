@@ -40,6 +40,7 @@ struct FlightCraft {
     double back_n{};                 // backwards, the main engine is weaker or silent
     double exhaust_mps{};
     double gyration_m{}, torque_nm{}, jet_arm_m{};
+    double ahead_gain{1.0};          // how much more speed the main engine alone gets from its gas
 };
 inline constexpr FlightCraft flight_wreck{flight_thrust_n, flight_thrust_n[0], flight_exhaust_mps, flight_gyration_m, flight_torque_nm, flight_jet_arm_m};
 
@@ -98,7 +99,7 @@ inline FlightState flight_step_v1(FlightState s, const FlightCommand& c, const F
             const double room = (to - s.rate_rps[i]) / dt;
             spin[i] = turn > 0.0 ? std::clamp(room, 0.0, turn * twist) : std::clamp(room, turn * twist, 0.0);
         } else if (still > 0.0) spin[i] = settle(s.rate_rps[i], still, -twist, twist);
-        gas += std::abs(push[i]) * mass + std::abs(spin[i]) * inertia / craft.jet_arm_m;
+        gas += std::abs(push[i]) * mass / (i == 0 && push[i] > 0.0 ? craft.ahead_gain : 1.0) + std::abs(spin[i]) * inertia / craft.jet_arm_m;
     }
     gas *= dt / craft.exhaust_mps;
     // The last of the gas gives the last of the push.
