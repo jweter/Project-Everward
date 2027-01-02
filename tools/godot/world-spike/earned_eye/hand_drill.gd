@@ -23,6 +23,8 @@ var news_s := 0.0
 var in_a_row := 0
 var was_bound := false
 var clock := 0.0
+var gauge: Dictionary = {}   # what is drawn: the own drill, or the other player's while helping
+var helping := false
 var gaze := 0.0            # how far the eye has turned to the tool, 0 to 1
 
 func mount(eye: Node) -> void:
@@ -41,6 +43,11 @@ func fits() -> bool:
 
 ## The key counts while the arm is on its way too, so a hand can be ready for the rock.
 func press(pressed: bool) -> bool:
+	if pressed and kind.is_empty() and allowed() and host.play_link != null and not host.play_link.their_drill().is_empty():
+		if host.play_link.puff():
+			tell("You blew the hole clean.", Look.ICE)
+			host.interface_cues.tap("thump")
+		return true
 	if pressed and not (allowed() and host.terminal.recovery != null and host.terminal.recovery.cut_job in WORDS and host.terminal.recovery.state in ["cut_deploy", "cut_approach", "cutting"]):
 		return false
 	down = pressed
@@ -77,13 +84,18 @@ func after(sim: Object, delta: float) -> void:
 	host.interface_cues.lean(float(hand["force"]) / maxf(0.01, float(hand["founder"])) if busy() else 0.0, float(hand["heat"]))
 	gaze = move_toward(gaze, 1.0 if allowed() and not kind.is_empty() and busy() else 0.0, delta / GAZE_S)
 	shake()
-	visible = allowed() and (not kind.is_empty() or news_s > 0.0)
+	var theirs: Dictionary = host.play_link.their_drill() if host.play_link != null and kind.is_empty() else {}
+	helping = not theirs.is_empty()
+	gauge = theirs if helping else hand
+	visible = allowed() and (helping or not kind.is_empty() or news_s > 0.0)
 	if visible:
 		queue_redraw()
 
 func result(last: Dictionary) -> void:
 	in_a_row = in_a_row + 1 if last["clean"] else 0
 	var row := " %d in a row!" % in_a_row if in_a_row > 1 else ""
+	if host.play_link != null:
+		host.play_link.pass_done(float(last["kg"]))
 	match String(last["kind"]):
 		"drill":
 			tell(("Clean pass: +%.2f kg.%s" if last["clean"] else "+%.2f kg of rock.%s") % [last["kg"], row], Look.GREEN if last["clean"] else Look.INK)
@@ -122,6 +134,13 @@ func shake() -> void:
 	host.camera.v_offset = SHAKE * much * sin(clock * 73.0 + 1.3)
 
 func prompt() -> String:
+	if helping:
+		var who: String = host.play_link.other_name()
+		if gauge["bound"]:
+			return "%s is stuck! E blows the bit free." % who if float(gauge["wait"]) <= 0.0 else "%s is stuck. Gas is building up." % who
+		if float(gauge["wait"]) > 0.0:
+			return "The hole is clean." if gauge["clean"] else "Gas is building up for the next puff."
+		return "%s drills. E blows the chips away." % who
 	if hand["bound"]:
 		return "Stuck: the bit is being backed out."
 	if float(hand["force"]) > float(hand["founder"]) and float(hand["force"]) > 0.0:
@@ -137,7 +156,7 @@ func area() -> Rect2:
 	return Rect2(Vector2((size.x - WIDE) * 0.5, floor_y - HIGH - 18.0), Vector2(WIDE, HIGH))
 
 func _draw() -> void:
-	if hand.is_empty():
+	if gauge.is_empty():
 		return
 	var at := area()
 	var font := Look.bold()
@@ -149,25 +168,25 @@ func _draw() -> void:
 		var spot := Vector2(size.x * 0.5 - wide * 0.5, at.position.y - 14.0 - rise)
 		draw_string_outline(font, spot, news, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.HEADING, 6, Color(0, 0, 0, 0.75 * ink.a))
 		draw_string(font, spot, news, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.HEADING, ink)
-	if kind.is_empty():
+	if kind.is_empty() and not helping:
 		return
 	draw_style_box(Look.box(Color(Look.BASALT, 0.88), 10, 5, 8, Look.LINE), at)
-	draw_string(font, at.position + Vector2(14, 24), prompt(), HORIZONTAL_ALIGNMENT_LEFT, WIDE - 28, Look.BODY, Look.RED if hand["bound"] or float(hand["heat"]) > 0.5 else Look.INK)
+	draw_string(font, at.position + Vector2(14, 24), prompt(), HORIZONTAL_ALIGNMENT_LEFT, WIDE - 28, Look.BODY, Look.RED if gauge["bound"] or float(gauge["heat"]) > 0.5 else Look.INK)
 	var bar := Rect2(at.position + Vector2(14, 38), Vector2(WIDE - 28, 18))
 	draw_rect(bar, Look.RAISED)
-	var point := float(hand["founder"])
+	var point := float(gauge["founder"])
 	if point > 0.0:
 		var green := Rect2(bar.position + Vector2(bar.size.x * point * GOOD_BITE, 0), Vector2(bar.size.x * point * (1.0 - GOOD_BITE), bar.size.y))
 		var beyond := Rect2(Vector2(green.end.x, bar.position.y), Vector2(bar.end.x - green.end.x, bar.size.y))
-		var biting: bool = float(hand["force"]) >= GOOD_BITE * point and float(hand["force"]) <= point
+		var biting: bool = float(gauge["force"]) >= GOOD_BITE * point and float(gauge["force"]) <= point
 		draw_rect(green, Color(Look.GREEN, 0.95 if biting else 0.5))
-		draw_rect(beyond, Color(Look.RED, 0.28 + 0.5 * float(hand["heat"])))
-	var needle := bar.position.x + bar.size.x * float(hand["force"])
+		draw_rect(beyond, Color(Look.RED, 0.28 + 0.5 * float(gauge["heat"])))
+	var needle := bar.position.x + bar.size.x * float(gauge["force"])
 	draw_rect(Rect2(needle - 2, bar.position.y - 5, 4, bar.size.y + 10), Look.INK)
 	# How far this pass is, and under it how hot the bit runs.
 	var low := Rect2(bar.position + Vector2(0, 28), Vector2(bar.size.x, 5))
 	draw_rect(low, Look.RAISED)
-	draw_rect(Rect2(low.position, Vector2(low.size.x * float(hand["done"]), low.size.y)), Look.ICE)
-	if float(hand["heat"]) > 0.02:
-		var hot := Rect2(low.position + Vector2(0, 9), Vector2(low.size.x * float(hand["heat"]), 5))
-		draw_rect(hot, Look.AMBER.lerp(Look.RED, float(hand["heat"])))
+	draw_rect(Rect2(low.position, Vector2(low.size.x * float(gauge["done"]), low.size.y)), Look.ICE)
+	if float(gauge["heat"]) > 0.02:
+		var hot := Rect2(low.position + Vector2(0, 9), Vector2(low.size.x * float(gauge["heat"]), 5))
+		draw_rect(hot, Look.AMBER.lerp(Look.RED, float(gauge["heat"])))

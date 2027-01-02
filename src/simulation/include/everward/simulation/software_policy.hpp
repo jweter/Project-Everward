@@ -359,6 +359,7 @@ public:
     }
 
     void consume_stored_energy_j(double joules) { core_.consume_stored_energy_j(joules); }
+    void add_stored_energy_j(double joules) { core_.add_stored_energy_j(joules); }
     void set_above_night(bool above) noexcept { core_.set_above_night(above); }
     [[nodiscard]] bool above_night() const noexcept { return core_.above_night(); }
     void set_stern_fan_w(double peak) noexcept { core_.set_stern_fan_w(peak); }

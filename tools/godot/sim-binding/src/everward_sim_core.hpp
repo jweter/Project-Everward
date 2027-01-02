@@ -148,7 +148,7 @@ public:
         salvage_={};
         recycler_={}; recycler_status_.clear();
         lab_={}; lab_status_.clear();
-        neighbour_={};
+        neighbour_={}; company_near_=false; company_study_=1.0;
         tender_.reset();
         flyer_.reset();
         departure_.reset();
@@ -2134,7 +2134,8 @@ public:
     [[nodiscard]] bool starboard_arm_repaired() const { return upgrades_.contains("starboard-arm"); }
     // Job progress made in one fixed step; bots work on their own clock.
     [[nodiscard]] std::int64_t arm_job_step_ticks() const {
-        return starboard_arm_repaired() ? kBracedStepTicks : kFixedStepTicks;
+        const auto own = starboard_arm_repaired() ? kBracedStepTicks : kFixedStepTicks;
+        return company_near_ ? own * 3 / 2 : own;   // the other player's probe steadies it
     }
     // Simulated seconds an arm job of this much work takes now.
     [[nodiscard]] double arm_job_seconds(std::int64_t work_ticks) const {
@@ -2201,6 +2202,17 @@ public:
         return what == "hard-faced-bit" ? std::any_of(upgrades_.begin(), upgrades_.end(), [](const auto& u) { return u.starts_with("hard-faced-bit:"); })
                                         : upgrades_.contains(what);
     }
+    // ---- Better Together Mk I (docs/BETTER_TOGETHER_MK1.md). Never part of a save: it holds
+    // only while the other player is there, and the link says so every frame.
+    void set_company(bool near, double study_pace) {
+        company_near_ = near;
+        company_study_ = std::isfinite(study_pace) ? std::clamp(study_pace, 1.0, taught_study_pace) : 1.0;
+    }
+    [[nodiscard]] bool company_near() const { return company_near_; }
+    [[nodiscard]] double company_study() const { return company_study_; }
+    bool puff_hand() { return company_near_ && hand_fits() && hand_.puff(); }
+    [[nodiscard]] double charge_kj() const { return runtime_.snapshot().stored_energy_j / 1000.0; }
+    [[nodiscard]] bool dock_trades() const { return departure_ && dock_.done(); }
     [[nodiscard]] static std::set<std::string> recipe_proofs(const std::string& what) {
         const auto* r = recipe(what);
         if (!r) return {};
@@ -2244,12 +2256,20 @@ public:
     // What could go into a parcel: proven kinds of rock in the cache, and metal on board.
     [[nodiscard]] std::map<std::string, double> parcel_stock() const {
         std::map<std::string, double> out;
+        if (const double kj = charge_kj() - charge_keep_kj; company_near_ && kj >= parcel_min_kg) out[parcel_charge] = kj;
+        if (dock_trades()) {
+            if (dock_.iron_kg >= parcel_min_kg) out[parcel_dock_iron] = dock_.iron_kg;
+            if (dock_.gas_kg >= parcel_min_kg) out[parcel_dock_gas] = dock_.gas_kg;
+        }
+        if (departure_) return out;
         for (const auto& [id, c] : caches_) for (const auto& [key, kg] : c.stored) if (key != reclaimed_rock_key && kg >= parcel_min_kg) out[key] += kg;
         if (const double kg = inventory_kg(salvage_metal_lot); kg >= parcel_min_kg) out[salvage_metal_lot] = kg;
         return out;
     }
     // The room there is for more of this material.
     [[nodiscard]] double parcel_room_kg(const std::string& key) const {
+        if (key == parcel_charge) return std::max(0.0, runtime_.snapshot().energy_capacity_j / 1000.0 - charge_kj());
+        if (parcel_dock(key)) return !dock_trades() ? 0.0 : std::max(0.0, key == parcel_dock_iron ? dock_.iron_room_kg() - dock_.iron_kg : dock_.gas_room_kg() - dock_.gas_kg);
         if (key == salvage_metal_lot) {
             const auto& s = runtime_.snapshot();
             return std::max(0.0, s.storage_capacity_kg - s.storage_used_kg);
@@ -2263,10 +2283,12 @@ public:
         return room;
     }
     [[nodiscard]] std::string send_blocker(const std::string& key, double kg) const {
-        if (departure_) return "You have left the ground: the cache is down there";
-        if (outcrop_cut_) return "Wait until the arm has finished its job";
+        const bool anywhere = key == parcel_charge || parcel_dock(key);
+        if (departure_ && !anywhere) return "You have left the ground: the cache is down there";
+        if (key == parcel_charge && !company_near_) return "Charge goes over a lead: stand beside each other first";
+        if (outcrop_cut_ && !anywhere) return "Wait until the arm has finished its job";
         if (neighbour_.outbox.size() >= parcel_most_waiting) return "Too many parcels are still on their way";
-        if (!std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return "Send between 0.1 and 200 kg";
+        if (!std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return key == parcel_charge ? "Send between 0.1 and 200 kJ" : "Send between 0.1 and 200 kg";
         const auto stock = parcel_stock();
         const auto it = stock.find(key);
         return it == stock.end() || it->second + 1e-9 < kg ? "There is not that much of it here" : "";
@@ -2275,7 +2297,12 @@ public:
         if (!parcel_name_valid(id) || !parcel_name_valid(to) || !send_blocker(key, kg).empty() ||
             std::any_of(neighbour_.outbox.begin(), neighbour_.outbox.end(), [&](const auto& p) { return p.id == id; })) return false;
         kg = std::min(kg, parcel_stock().at(key));
-        if (key == salvage_metal_lot) {
+        if (key == parcel_charge) {
+            try { runtime_.consume_stored_energy_j(kg * 1000.0); } catch (const std::exception&) { return false; }
+        } else if (parcel_dock(key)) {
+            auto& store = key == parcel_dock_iron ? dock_.iron_kg : dock_.gas_kg;
+            store = std::max(0.0, store - kg);
+        } else if (key == salvage_metal_lot) {
             try { runtime_.consume_stored_material_kg(key, kg); } catch (const std::exception&) { return false; }
         } else {
             double left = kg;
@@ -2293,6 +2320,8 @@ public:
     }
     [[nodiscard]] std::string receive_blocker(const std::string& id, const std::string& key, double kg) const {
         if (!parcel_name_valid(id) || !std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return "Not a parcel this game knows";
+        if (key == parcel_charge) return parcel_room_kg(key) + 1e-9 < kg ? "Their battery has no room for that much" : "";
+        if (parcel_dock(key)) return !dock_trades() ? "They have no space dock yet" : parcel_room_kg(key) + 1e-9 < kg ? "Their dock has no room for it" : "";
         if (key != salvage_metal_lot) {
             const auto d = deposits_.find(key.starts_with("bulk:") ? key.substr(5) : "");
             if (d == deposits_.end() || !is_outcrop_material(d->second.deposit.material_id)) return "That rock is not known there yet";
@@ -2337,6 +2366,8 @@ public:
 private:
     bool unpack(const std::string& key, double kg) {
         if (parcel_room_kg(key) + 1e-9 < kg) return false;
+        if (key == parcel_charge) { runtime_.add_stored_energy_j(kg * 1000.0); return true; }
+        if (parcel_dock(key)) { (key == parcel_dock_iron ? dock_.iron_kg : dock_.gas_kg) += kg; return true; }
         if (key == salvage_metal_lot) {
             try { runtime_.add_stored_material_kg(kg, key); } catch (const std::exception&) { return false; }
             return true;
@@ -3223,6 +3254,8 @@ private:
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
     Recycler recycler_;                                 // Recycler Mk I
+    bool company_near_{false};                          // the other probe stands beside this one
+    double company_study_{1.0};
     Neighbour neighbour_;                               // Teach and Send Mk I
     std::string recycler_status_;
     LabProgram lab_;                                    // Laboratory Mk I
@@ -7364,6 +7397,11 @@ public:
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_,dock_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
+            if (dock_.done() && company_study_>1.0 && works_.center.study>=0) {
+                const double extra=(company_study_-1.0)*dt;
+                center_step_v1(works_.center,extra*works_.study_pace());
+                neighbour_.lent_s+=extra;
+            }
             if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); build_list_step_v1(works_,dock_,own_iron_kg()); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); swarm_fill_v1(works_,dock_,own_gas_spare_kg()); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); collectors_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {

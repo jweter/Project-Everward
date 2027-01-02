@@ -86,9 +86,9 @@ inline int center_next(const ControlCenter& c) {
     return best;
 }
 // The least time all of it can have taken: what a save is held to.
-inline double center_least_s(const ControlCenter& c, double make_pace, double study_pace = 1.0) {
+inline double center_least_s(const ControlCenter& c, double make_pace, double study_pace = 1.0, double lent_s = 0.0) {
     double study = c.study_s;
     for (const int n : c.done) study += program_study_s * n * (n + 1) / 2.0;
-    return std::max(study / c.study_gain() / study_pace, center_make_s * c.level * (c.level + 1) / 2.0 / make_pace);
+    return std::max(study / c.study_gain() / study_pace - lent_s, center_make_s * c.level * (c.level + 1) / 2.0 / make_pace);
 }
 }  // namespace everward::simulation
