@@ -149,7 +149,7 @@ struct DockWorks {
              + center_iron_total_kg(center_paid()) + program_iron_kg * center.paid_steps() + module_iron_total_kg(modules_paid()) + collector_iron_kg * station.collectors_paid()
              + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
     }
-    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0) + successor_gas_kg * gone_before() + program_gas_kg * center.paid_steps(); }
+    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0) + successor_gas_kg * gone_before() + program_gas_kg * center.paid_steps() + yard.tanked_kg; }
     // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
         double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0) - (factory.built || making == "factory" ? factory_heavy_kg : 0.0);
@@ -232,6 +232,7 @@ inline bool works_valid(const DockWorks& w) {
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
     for (const auto& d : w.yard.drawings) if (!successor_name_ok(d.name)) return false;
     if (w.yard.berth && !successor_name_ok(w.yard.berth->drawing.name)) return false;
+    for (const auto& s : w.yard.ships) if (!successor_name_ok(s.drawing.name)) return false;
     if (!yard_valid(w.yard, w.factory.built) || (!w.yard.name.empty() && (!w.yard.bot || !successor_name_ok(w.yard.name)))) return false;
     if (!far_valid(w.family) || (w.child.gone_s >= 0.0 && w.family.own() < 1) || (!w.engine && !w.family.children.empty())) return false;
     for (const auto& c : w.family.children)

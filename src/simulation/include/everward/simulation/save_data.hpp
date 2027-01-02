@@ -1556,6 +1556,18 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     e.set("drawing", drawing(y.berth->drawing)); e.set("done_s", JsonValue(y.berth->done_s));
                     q.set("berth", std::move(e));
                 }
+                if (!y.ships.empty()) {
+                    JsonValue all = JsonValue::make_array();
+                    for (const auto& s : y.ships) {
+                        JsonValue e = JsonValue::make_object();
+                        const auto list = [&e](const char* key, const auto& values) { JsonValue a = JsonValue::make_array(); for (const double v : values) a.push_back(JsonValue(v)); e.set(key, std::move(a)); };
+                        e.set("drawing", drawing(s.drawing)); list("position_m", s.at.position_m); list("velocity_mps", s.at.velocity_mps);
+                        list("attitude", s.at.attitude); list("rate_rps", s.at.rate_rps);
+                        e.set("gas_kg", JsonValue(s.at.gas_kg)); e.set("tow_s", JsonValue(s.tow_s)); e.set("best_s", JsonValue(s.best_s));
+                        all.push_back(std::move(e));
+                    }
+                    q.set("ships", std::move(all)); q.set("tanked_kg", JsonValue(y.tanked_kg));
+                }
                 c.set("yard", std::move(q));
             }
             if (const auto& n = w.center; n.level > 0) {
@@ -2449,6 +2461,23 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     auto d = drawing(e->require("drawing"));
                     if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship in the berth");   // it has no numbers
                     y.berth = berth_for(d, e->require("done_s").as_double());
+                }
+                if (const JsonValue* all = q->find("ships")) {
+                    for (const auto& e : all->as_array()) {
+                        auto d = drawing(e.require("drawing"));
+                        if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship of one's own");
+                        const auto list = [&e](const char* key, auto& values) {
+                            const auto& a = e.require(key).as_array();
+                            if (a.size() != values.size()) throw std::runtime_error("invalid ship of one's own");
+                            for (std::size_t i = 0; i < values.size(); ++i) values[i] = a[i].as_double();
+                        };
+                        FlightState at; list("position_m", at.position_m); list("velocity_mps", at.velocity_mps); list("attitude", at.attitude); list("rate_rps", at.rate_rps);
+                        at.gas_kg = e.require("gas_kg").as_double();
+                        auto s = own_ship(d, at); s.tow_s = e.require("tow_s").as_double(); s.best_s = e.require("best_s").as_double();
+                        y.ships.push_back(std::move(s));
+                    }
+                    y.tanked_kg = q->require("tanked_kg").as_double();
+                    if (y.ships.empty()) throw std::runtime_error("invalid shipyard");
                 }
                 if (y.plain()) throw std::runtime_error("invalid shipyard");
                 o.dock.holds = y.holds();
