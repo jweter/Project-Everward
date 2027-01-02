@@ -145,7 +145,7 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
-        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); station_=false;
+        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); station_=false;
         runtime_.set_above_night(false);
         runtime_.set_stern_fan_w(0.0);
         readings_.clear();
@@ -5213,7 +5213,7 @@ public:
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
         // A level can cost more than the stores hold: then waiting never helps, so it says what does.
-        if (what=="center" && !why.empty() && !near && center_level_iron_kg(works_.center.level+1)>dock_.iron_room_kg())
+        if ((what=="center" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
             return why+", and the stores hold "+std::to_string(static_cast<int>(dock_.iron_room_kg()))+" kg. Make more room, or bring the probe beside the rock to add its own";
         return why;
     }
@@ -5273,6 +5273,26 @@ public:
         return true;
     }
     bool let_go_digger() {const bool had=digger_.has_value(); digger_.reset(); return had;}
+    // Station Modules Mk I (docs/STATION_MODULES_MK1.md): the tug that puts a module in its place, by itself or
+    // under the player's hand. Where the player has flown it is never part of a save.
+    [[nodiscard]] const std::optional<Tug>& tug() const {return tug_;}
+    bool send_tug() {
+        if (works_.station.adrift<0 || works_.station.tow_s>=0.0) return false;
+        tug_.reset(); works_.station.tow_s=0.0;
+        return true;
+    }
+    bool fly_tug() {
+        if (works_.station.adrift<0) return false;
+        works_.station.tow_s=-1.0; tug_=Tug{};
+        return true;
+    }
+    bool steer_tug(int along,int across,int out) {
+        if (!tug_) return false;
+        tug_->push={std::clamp(along,-1,1),std::clamp(across,-1,1),std::clamp(out,-1,1)};
+        if (along!=0 || across!=0 || out!=0) tug_->stopped.clear();
+        return true;
+    }
+    bool let_go_tug() {const bool had=tug_.has_value(); tug_.reset(); return had;}
     bool order_survey(bool on) {
         if (works_.probes.empty()) return false;
         works_.surveying=on;
@@ -5364,7 +5384,7 @@ public:
         if (tank>other) runtime_.consume_stored_material_kg(propellant_lot,tank-other);
         else runtime_.add_stored_material_kg(other-tank,propellant_lot);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
-        flight_command_={}; digger_.reset();
+        flight_command_={}; digger_.reset(); tug_.reset();
         return true;
     }
     bool order_legacy(bool digs) {
@@ -5455,7 +5475,7 @@ public:
         world_.body={}; world_.stage=world_.home() ? "out" : "back"; world_.left_s=world_way_s; world_.rover.mps=0.0;
         runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
-        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; world_eye_={}; world_now_={}; world_looking_=false; digger_.reset();
+        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; world_eye_={}; world_now_={}; world_looking_=false; digger_.reset(); tug_.reset();
         return true;
     }
     bool drop_world_lander(bool on) {
@@ -5539,7 +5559,7 @@ public:
         worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_way_s(facts);
         runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
-        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset();
+        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset();
         return true;
     }
     // Down to one of its places: with a lander, or back into the rover that stands there.
@@ -6799,10 +6819,12 @@ public:
             if (digger_) digger_drive_step_v1(works_,*digger_,dt);
             digger_return_v1(works_,digger_ ? digger_->which : -1,dt);
             const auto dig=dig_now();
+            if (tug_ && works_.station.adrift<0) tug_.reset();
+            if (tug_ && tug_step_v1(*tug_,dt)) {station_place(works_.station); tug_.reset();}
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
-            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); center_work_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);
@@ -6845,7 +6867,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); station_=false;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -6924,6 +6946,7 @@ public:
     bool docking_{}, latched_{};
     std::optional<LegacyBody> legacy_{};   // the body the player is not in, once there are two
     std::optional<DiggerWheel> digger_;
+    std::optional<Tug> tug_;
     Hauler hauler_{};
     double weld_s_{};
     std::optional<FlightState> ship_{};
@@ -8470,7 +8493,7 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); tug_.reset(); station_=false;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
