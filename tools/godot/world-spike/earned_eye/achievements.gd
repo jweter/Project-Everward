@@ -52,7 +52,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "great-voyage", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -210,6 +210,8 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "great-visit", seen.size(), "Beside %s" % ("a great ship" if seen.is_empty() else String(seen[-1]["name"])), "You flew there in a ship you drew. Its halls have gas for you.")
 	var held := ships.filter(func(s): return s.get("landed", false))
 	add(out, "great-hall", held.size(), "In the halls of %s" % ("a great ship" if held.is_empty() else String(held[-1]["name"])), "Its arms hold your ship, and its hoses fill the tanks.")
+	var sailed := ships.filter(func(s): return s.get("sailed", false))
+	add(out, "great-voyage", sailed.size(), "A voyage aboard %s" % ("a great ship" if sailed.is_empty() else String(sailed[-1]["name"])), "It brought you, and everything in its halls, to another world.")
 	add(out, "great-ship", whole.size(), "A great ship" if whole.is_empty() else String(whole[-1]["name"]), "1.2 km across, and it came when you called. Look up.")
 	for p in center.get("programs", []):
 		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])

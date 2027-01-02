@@ -43,6 +43,15 @@ inline void check_great_ship(everward::binding::SimCore& s) {
         SimCore bad;
         if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "GREAT forged %d was accepted\n", k); std::abort();}
     }
+    for (int k = 0; k < 4; ++k) {      // at home, and nobody was ever aboard
+        auto g = deserialize_save_game(s.save_json()); auto& o = *g.probes[0].orbit; auto& y = o.works.station.great;
+        if (k == 0) y.away = 0;
+        if (k == 1) {y.ships[0].visited = y.ships[0].landed = true; y.away = 0;}      // away, and the player is at home
+        if (k == 2) y.ships[0].sailed = true;
+        if (k == 3) y.away = 2;
+        SimCore bad;
+        if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "GREAT voyage forged %d was accepted\n", k); std::abort();}
+    }
 }
 
 inline void check_station(const std::string& mended) {

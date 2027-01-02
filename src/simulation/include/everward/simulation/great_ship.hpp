@@ -49,6 +49,7 @@ struct GreatShip {
     double home_s{-1.0};                                   // since it set out for the dock; below zero before that
     bool visited{};                                        // by a ship of the player's own
     bool landed{};                                         // and one was set down in a hall of it
+    bool sailed{};                                         // it has carried the player to another world
     GreatShip() { built.fill(-1); }
     explicit GreatShip(int f) : form(f) { built.fill(-1); }
     [[nodiscard]] int done() const { return great_sections - static_cast<int>(std::count(built.begin(), built.end(), -1)); }
@@ -97,13 +98,16 @@ inline double section_s(const GreatShip& s, double light_share) { return std::ma
 struct GreatYard {
     bool heart{};                                          // one lies at the dock, ready to go
     std::vector<GreatShip> ships;                          // one of each form, one after the other
+    int away{-1};                                          // the one that took the player to another world
     [[nodiscard]] int out() const { return static_cast<int>(ships.size()) + heart; }
     [[nodiscard]] bool has(int form) const { return std::any_of(ships.begin(), ships.end(), [&](const auto& s) { return s.form == form; }); }
-    [[nodiscard]] double gain(int job) const { double g = 0.0; for (const auto& s : ships) g += s.gain(job); return g; }
+    [[nodiscard]] double gain(int job) const { double g = 0.0; for (std::size_t i = 0; i < ships.size(); ++i) if (static_cast<int>(i) != away) g += ships[i].gain(job); return g; }
     // No choice of sections, now or before they were built anew, can have given more on any job.
     [[nodiscard]] double gain_most() const { double g = 0.0; for (const auto& s : ships) g += 2.0 * great_gain * s.done(); return g; }
     [[nodiscard]] bool at_work() const { return !ships.empty() && ships.back().home_s < 0.0; }
 };
+// How long it is on a way, against the probe with its tank: two engines are slower, four are quicker.
+inline double great_slower(const GreatShip& s) { return std::clamp(3.0 / std::max(1, s.count(great_engine)), 0.5, 1.5); }
 inline double heart_iron_at_kg(int n) { return heart_iron_kg + heart_more_iron_kg * (n - 1); }
 inline double heart_iron_total_kg(int n) { return heart_iron_kg * n + heart_more_iron_kg * n * (n - 1) / 2.0; }
 inline std::string heart_send_blocker(const GreatYard& y, int form) {
@@ -162,6 +166,7 @@ inline void great_step_v1(GreatYard& y, double light_share, double dt) {
 // Names are checked by whoever knows what a name may be.
 inline bool great_valid(const GreatYard& y) {
     if (y.out() > static_cast<int>(great_forms.size()) || (y.heart && y.at_work())) return false;
+    if (y.away < -1 || y.away >= static_cast<int>(y.ships.size()) || (y.away >= 0 && !y.ships[static_cast<std::size_t>(y.away)].landed)) return false;
     const int kinds = static_cast<int>(great_kinds.size());
     for (std::size_t n = 0; n < y.ships.size(); ++n) {
         const auto& s = y.ships[n];
@@ -175,7 +180,7 @@ inline bool great_valid(const GreatYard& y) {
             if (o.at < 0 || o.at >= great_sections || o.kind < 0 || o.kind >= kinds || asked[static_cast<std::size_t>(o.at)]) return false;
             asked[static_cast<std::size_t>(o.at)] = true;
         }
-        if (!std::isfinite(s.home_s) || (s.visited && !s.home()) || (s.landed && (!s.visited || s.count(great_hangar) == 0))) return false;
+        if (!std::isfinite(s.home_s) || (s.visited && !s.home()) || (s.landed && (!s.visited || s.count(great_hangar) == 0)) || (s.sailed && !s.landed)) return false;
         if (s.home_s == -1.0) { if (!s.name.empty() || n + 1 < y.ships.size()) return false; }
         else if (s.home_s < 0.0 || s.home_s > great_home_s || s.name.empty() || !s.orders.empty() || !great_faults(s).empty()) return false;
     }

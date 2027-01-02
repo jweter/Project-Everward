@@ -1405,7 +1405,7 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
     whole(c.require("version"), new_worlds_version, new_worlds_version);
     n.seed = whole(c.require("seed"), 1, INT64_MAX); n.found = static_cast<int>(whole(c.require("found"), 0, static_cast<std::int64_t>(new_world_count)));
     n.stage = c.require("stage").as_string(); n.at = static_cast<int>(whole(c.require("at"), -1, static_cast<std::int64_t>(new_world_count) - 1)); n.left_s = c.require("left_s").as_double();
-    n.aboard = static_cast<int>(whole(c.require("aboard"), 0, 1)); n.site = static_cast<int>(whole(c.require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
+    n.aboard = static_cast<int>(whole(c.require("aboard"), 0, static_cast<std::int64_t>(new_site_count))); n.site = static_cast<int>(whole(c.require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
     n.lander = c.require("lander").as_string(); n.fall_s = c.require("fall_s").as_double();
     n.paid_own_kg = c.require("paid_own_kg").as_double(); n.paid_dock_kg = c.require("paid_dock_kg").as_double();
     for (const auto& x : c.require("worlds").as_array()) {
@@ -1808,11 +1808,13 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                             e.set("form", JsonValue(std::string(great_forms[static_cast<std::size_t>(s.form)].id))); e.set("way_s", JsonValue(s.way_s));
                             if (s.visited) e.set("visited", JsonValue(true));
                             if (s.landed) e.set("landed", JsonValue(true));
+                            if (s.sailed) e.set("sailed", JsonValue(true));
                             e.set("built", std::move(built)); e.set("orders", std::move(orders)); e.set("work", JsonValue(s.work));
                             e.set("name", JsonValue(s.name)); e.set("home_s", JsonValue(s.home_s));
                             ships.push_back(std::move(e));
                         }
                         great.set("heart", JsonValue(y.heart)); great.set("ships", std::move(ships));
+                        if (y.away >= 0) great.set("away", detail::int64_to_json(y.away));
                         sun.set("great", std::move(great));
                     }
                     q.set("sun", std::move(sun));
@@ -2782,8 +2784,10 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                             for (const auto& o : orders) s.orders.push_back({small(o.require("at")), great_kind(o.require("kind").as_string())});
                             if (const JsonValue* v = e.find("visited")) s.visited = v->as_bool();
                             if (const JsonValue* v = e.find("landed")) s.landed = v->as_bool();
+                            if (const JsonValue* v = e.find("sailed")) s.sailed = v->as_bool();
                             t.great.ships.push_back(std::move(s));
                         }
+                        if (const JsonValue* v = great->find("away")) { t.great.away = small(*v); if (t.great.away < 0) throw std::runtime_error("invalid great ship"); }
                         if (t.great.out() < 1) throw std::runtime_error("invalid great ship");
                     }
                 } else if (t.count(4) > 0) throw std::runtime_error("invalid sun collectors");

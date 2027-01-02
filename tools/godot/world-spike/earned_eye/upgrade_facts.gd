@@ -91,6 +91,7 @@ const WORDS := {
 	"starlight":{"was":"All that light went out into the dark.", "now":"More of it is yours, and all your work goes faster.", "go":"Look at your star, from the sun station's card.", "show":"make", "label":"Where the power comes from"},
 	"great-heart":{"was":"Your dock was the largest place where you could build.", "now":"You build where the metal and the light are.", "go":"Say what its twelve sections are to be.", "show":"make", "label":"What you can build"},
 	"great-ship":{"was":"Your ships fitted into a berth.", "now":"Your dock would fit into one of its halls.", "go":"Look for it in the sky over your dock.", "show":"make", "label":"What you have made"},
+	"great-voyage":{"was":"The probe went alone, as far as its tank allowed.", "now":"Your great ship takes you, and the ships in its halls come along.", "go":"Look down from its hull, and send a lander to each place.", "show":"reach", "label":"Where you can go"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"mill":{"was":"Cold air, too thin to keep any warmth.", "now":"Iron dust in it holds the warmth back.", "go":"Build six of them, and the ground begins to help.", "show":"make", "label":"What you have made"},

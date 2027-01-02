@@ -318,7 +318,7 @@ func _home_key() -> void:
 		return
 	if asked_home <= 0.0:
 		asked_home = 6.0
-		said = "The gas for the way back is on board. Press H again to go." + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
+		said = ("%s is ready to take you home. Press H again to go." % info["carrier"]["name"] if info.has("carrier") else "The gas for the way back is on board. Press H again to go.") + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
 		return
 	asked_home = 0.0
 	if host.sim.cross_to_new_world(int(info["at"])):
@@ -379,6 +379,7 @@ func _space() -> void:
 		var charted := float(world.get("charted", 0.0))
 		globe.lay_chart("%s/%.5f" % [world["address"], charted], host.sim.get_chart(int(info["at"])) if charted > 0.0 and globe.chart != "%s/%.5f" % [world["address"], charted] else PackedByteArray())
 	globe.show_world(sky, camera, left, fall, gaze if not falling() else gaze*0.4, maxi(0, int(info["site"])), float(sky.get("t_s", 0.0)))
+	globe.show_ship(info.get("carrier", {}), sky, float(info["left_s"])/float(world["way_s"]) if under_way() else -1.0, not falling(), float(sky.get("t_s", 0.0)))
 	camera.fov = 40.0
 	globe.ring.show_swarm(swarm, ring, choosing() and not bare, camera)
 	lamp.light_energy = 0.0
@@ -501,6 +502,8 @@ func phase() -> String:
 		parts = ["ROVER", called().to_upper(), "%.0f °C" % float(sky.get("air_c", 0.0)), "LOOKING " + heading(), "%d OF %d NOTES" % [int(info["site_known"]), int(info["site_most"])]]
 	else:
 		parts = ["HIGH ORBIT", called().to_upper()]
+	if info.has("carrier") and not over_land():
+		parts.push_front("ABOARD " + String(info["carrier"]["name"]).to_upper())
 	if rate > 1.7:
 		parts.append("TIME × %.0f" % rate)
 	return " // ".join(parts)

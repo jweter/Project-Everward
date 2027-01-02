@@ -60,6 +60,9 @@ func unseen() -> int:
 func line() -> String:
 	var info: Dictionary = v.info
 	if v.under_way():
+		if info.has("carrier"):
+			var left := float(info["left_s"])/float(v.world["way_s"])
+			return "%s gains speed. Half the way it pushes, half the way it brakes." % info["carrier"]["name"] if left > 0.54 else "The whole ship turns round, to brake." if left > 0.46 else "It brakes, with its engines ahead."
 		return "The engine is off. There is nothing to do but watch."
 	if v.falling():
 		var left := float(info["fall_s"])
@@ -136,7 +139,7 @@ func next() -> Array:
 		if world.has("people") and not world["people_woken"] and String(world["sites"][int(world["people_site"])]["blocker"]) == "":
 			return ["%s knows this world. What it means lies near place %d." % [Colony.WORDS[world["people"]]["told"], int(world["people_site"]) + 1], "press %d to go there" % (int(world["people_site"]) + 1)]
 		if int(info["aboard"]) > 0:
-			return [what + " Your lander can go down to one of three places.", "press 1, 2 or 3 to choose where"]
+			return [what + (" Your lander can go down to one of three places." if int(info["aboard"]) == 1 else " There are %d landers in the halls, one for each place." % int(info["aboard"])), "press 1, 2 or 3 to choose where"]
 		for k in range(3):
 			if world["sites"][k]["down"] and int(world["sites"][k]["known"]) < int(world["sites"][k]["most"]):
 				return ["Your rover stands at place %d and waits. You have %d of %d notes from there." % [k + 1, int(world["sites"][k]["known"]), int(world["sites"][k]["most"])], "press %d to look through its eye" % (k + 1)]

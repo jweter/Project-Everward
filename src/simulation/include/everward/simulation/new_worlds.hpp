@@ -83,7 +83,7 @@ struct NewWorlds {
     std::string stage{"home"};           // home, out, there, back
     int at{-1};                          // which, while away
     double left_s{};
-    int aboard{};                        // landers, 0 or 1
+    int aboard{};                        // landers: one, or one for each place in the halls of a great ship
     int site{-1};                        // the one the player is at, or the lander goes to
     std::string lander{"none"};          // none, waiting (for the light), falling
     double fall_s{};
@@ -116,19 +116,20 @@ inline NewPlace new_place_now(const NewWorlds& n, std::size_t i, std::size_t k) 
 }
 inline NewPlace new_place_now(const NewWorlds& n) { return new_place_now(n, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
 
-inline bool new_worlds_valid(const NewWorlds& n) {
+// slower: how much longer than the probe the ship takes that carries the player.
+inline bool new_worlds_valid(const NewWorlds& n, double slower = 1.0) {
     const auto within = [](double v, double most) { return std::isfinite(v) && v >= 0.0 && v <= most; };
     if (n.seed < 0 || n.found < 0 || n.found > new_worlds_most(n.seed) || (n.seed == 0 && (n.found > 0 || !n.home()))) return false;
     const bool away = n.stage == "out" || n.stage == "back";
     if (!away && !n.home() && !n.there()) return false;
     if (n.home() != (n.at == -1) || n.at < -1 || n.at >= n.found) return false;
     if (away != (n.left_s > 0.0) || !std::isfinite(n.left_s)) return false;
-    if (away && n.left_s > new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at)))) return false;
+    if (away && n.left_s > slower * new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at))) + 1e-9) return false;
     if (n.site < -1 || n.site >= static_cast<int>(new_site_count) || (!n.there() && n.site != -1)) return false;
     if (n.lander != "none" && n.lander != "waiting" && n.lander != "falling") return false;
     if (n.lander != "none" && (!n.there() || n.site < 0 || n.down())) return false;
     if (n.lander == "none" && n.site >= 0 && !n.down()) return false;
-    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > 1) return false;
+    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > static_cast<int>(new_site_count)) return false;
     if (!within(n.paid_own_kg, 1e6) || !within(n.paid_dock_kg, 1e6) || std::abs(n.paid_own_kg + n.paid_dock_kg - new_lander_iron_kg * n.landers()) > 1e-6) return false;
     for (std::size_t i = 0; i < n.worlds.size(); ++i) {
         const auto& w = n.worlds[i];

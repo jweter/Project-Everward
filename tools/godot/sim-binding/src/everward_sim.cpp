@@ -213,7 +213,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_sky_hint","radius"),&EverwardSim::get_sky_hint);
     ClassDB::bind_method(D_METHOD("open_sky"),&EverwardSim::open_sky);
     ClassDB::bind_method(D_METHOD("mark_sky","at"),&EverwardSim::mark_sky);
-    ClassDB::bind_method(D_METHOD("cross_to_new_world","i"),&EverwardSim::cross_to_new_world);
+    ClassDB::bind_method(D_METHOD("cross_to_new_world","i","great"),&EverwardSim::cross_to_new_world,DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("go_to_new_site","site"),&EverwardSim::go_to_new_site);
     ClassDB::bind_method(D_METHOD("hold_new_lander"),&EverwardSim::hold_new_lander);
     ClassDB::bind_method(D_METHOD("leave_new_site"),&EverwardSim::leave_new_site);
@@ -3172,7 +3172,7 @@ Dictionary EverwardSim::get_works() const {
                 e["form"] = s.form; e["way_s"] = s.way_s; e["way_share"] = 1.0 - s.way_s / heart_way_s; e["built"] = built; e["orders"] = orders; e["work"] = s.work; e["done"] = s.done();
                 e["section_s"] = section_s(s, share); e["light_s"] = section_light_s(share); e["hands_s"] = section_hands_s(s);
                 e["power_made"] = p.power_made(); e["power_used"] = p.power_used(); e["heat_made"] = p.heat_made(); e["heat_shed"] = p.heat_shed(); e["engines"] = p.count(great_engine); e["planned"] = p.done(); e["off_x"] = off[0]; e["off_y"] = off[1];
-                e["faults"] = faults; e["ready"] = great_ready(s); e["name"] = String::utf8(s.name.c_str()); e["home_share"] = s.home_s < 0.0 ? -1.0 : s.home_s / great_home_s; e["home"] = s.home(); e["visited"] = s.visited; e["landed"] = s.landed;
+                e["faults"] = faults; e["ready"] = great_ready(s); e["name"] = String::utf8(s.name.c_str()); e["home_share"] = s.home_s < 0.0 ? -1.0 : s.home_s / great_home_s; e["home"] = s.home(); e["visited"] = s.visited; e["landed"] = s.landed; e["sailed"] = s.sailed;
                 ships.push_back(e);
             }
             g["open"] = t.swarm.marks() >= 1 || y.out() > 0; g["heart"] = y.heart; g["ships"] = ships; g["kinds"] = kinds; g["forms"] = forms; g["at_work"] = y.at_work();
@@ -3629,6 +3629,11 @@ Dictionary EverwardSim::get_new_worlds() const {
     d["mills"]=core_.all_worlds(&NewWorlds::mills); d["thawed"]=core_.all_worlds(&NewWorlds::thawed); d["charted"]=core_.all_worlds(&NewWorlds::charted); d["charted_at"]=swarm_mapped;
     d["lander"]=text(w.lander); d["fall_s"]=w.fall_s; d["fall_all_s"]=world_fall_s; d["fall_m"]=world_fall_m(w.fall_s); d["down"]=w.down();
     d["iron_kg"]=core_.world_iron_kg(); d["own_iron_kg"]=core_.iron_kg(); d["lander_iron_kg"]=new_lander_iron_kg; d["gas_kg"]=core_.inventory_kg(propellant_lot);
+    if (const auto* big=core_.carrier()) {      // as the view of a hull reads it
+        Dictionary e; Array built; for (const int k : big->built) built.push_back(k);
+        e["name"]=text(big->name); e["form"]=big->form; e["built"]=built; e["orders"]=Array(); e["work"]=0.0; e["way_s"]=0.0; e["ships"]=core_.ships_in_halls(core_.works().station.great.away);
+        d["carrier"]=e;
+    }
     const auto& ours=core_.our_worlds(); Array woken; for (const auto& c:ours.colonies) woken.push_back(c.answered);
     d["woken"]=woken; d["houses"]=std::count_if(ours.colonies.begin(),ours.colonies.end(),[](const auto& c) {return c.seen(0);});
     if (!w.there() || w.site<0) return d;
@@ -3668,7 +3673,17 @@ Dictionary EverwardSim::get_new_world(int64_t i) const {
     const auto f=core_.new_facts(static_cast<int>(i)); const auto& w=n.worlds[static_cast<std::size_t>(i)];
     d["index"]=i; d["address"]=text(f.address); d["call"]=text(f.call); d["name"]=text(w.name); d["visits"]=w.visits; d["kind"]=String(new_kind_ids[static_cast<std::size_t>(f.kind)]);
     d["orbit_au"]=f.orbit_au; d["true_au"]=f.orbit_au*std::sqrt(new_sun_of(n.seed).light); d["light"]=f.light; d["year_s"]=f.year_s; d["year_from"]=f.year_from; d["radius_km"]=f.radius_km; d["hue"]=f.hue; d["tone"]=f.tone; d["has_air"]=f.air(); d["parent"]=f.parent;
-    d["need_gas_kg"]=core_.new_gas_kg(static_cast<int>(i)); d["way_s"]=new_way_s(f); d["blocker"]=text(core_.new_blocker(static_cast<int>(i)));
+    d["need_gas_kg"]=core_.new_gas_kg(static_cast<int>(i)); d["way_s"]=core_.new_trip_s(static_cast<int>(i),n.at==i ? core_.works().station.great.away : -1); d["blocker"]=text(core_.new_blocker(static_cast<int>(i)));
+    if (core_.stars().home()) {      // docs/GREAT_SHIPS_MK1.md: or aboard one of these
+        Array great;
+        const auto& ships=core_.works().station.great.ships;
+        for (std::size_t k=0;k<ships.size();++k) if (ships[k].home()) {
+            const int g=static_cast<int>(k); Dictionary e;
+            e["ship"]=g; e["name"]=text(ships[k].name); e["way_s"]=core_.new_trip_s(static_cast<int>(i),g); e["blocker"]=text(core_.new_blocker(static_cast<int>(i),g)); e["ships"]=core_.ships_in_halls(g); e["landers"]=core_.landers_wanted(static_cast<int>(i),g);
+            great.push_back(e);
+        }
+        d["great"]=great;
+    }
     if (new_sun_of(n.seed).ours) for (std::size_t k=0;k<colony_count;++k) if (core_.colony_told(k) && f.kind==colony_kinds[k] && colony_place(n.seed,k).world==i) {
         d["people"]=String(std::string(species_v1[k].id).c_str()); d["people_site"]=colony_place(n.seed,k).site; d["people_woken"]=n.colonies[k].answered;
     }
@@ -3783,7 +3798,7 @@ Vector3 EverwardSim::get_sky_hint(double radius) const {
 }
 bool EverwardSim::open_sky() {return core_.open_sky();}
 bool EverwardSim::mark_sky(Vector2 at) {return core_.mark_sky(at.x,at.y);}
-bool EverwardSim::cross_to_new_world(int64_t i) {return i>=0 && i<64 && core_.cross_to_new(static_cast<int>(i));}
+bool EverwardSim::cross_to_new_world(int64_t i, int64_t great) {return i>=0 && i<64 && great>=-1 && great<64 && core_.cross_to_new(static_cast<int>(i),static_cast<int>(great));}
 bool EverwardSim::go_to_new_site(int64_t site) {return site>=0 && site<64 && core_.go_to_new_site(static_cast<int>(site));}
 bool EverwardSim::hold_new_lander() {return core_.hold_new_lander();}
 bool EverwardSim::leave_new_site() {return core_.leave_new_site();}

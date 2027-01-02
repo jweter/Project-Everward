@@ -184,7 +184,11 @@ inline bool orbit_valid(const OrbitStay& o) {
     if (const auto& s = o.works.yard.swarm; s && (s->stage != "dock" ? o.worlds.home() : false)) return false;
     if (const auto& s = o.works.yard.swarm; s && s->away() && !o.worlds.there()) return false;
     if (!star_way_valid(o.stars, o.worlds) || (!o.stars.home() && (!o.ship || !o.world.home() || !o.voyage.home()))) return false;
-    if (!new_worlds_valid(o.worlds) || (o.worlds.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
+    // A great ship takes the player to the worlds of our own sun, and nowhere while they are at home.
+    const auto& great = o.works.station.great;
+    if (great.away >= 0 && (o.worlds.home() || !o.stars.home())) return false;
+    if (o.worlds.aboard > 1 && std::none_of(great.ships.begin(), great.ships.end(), [](const auto& s) { return s.landed; })) return false;
+    if (!new_worlds_valid(o.worlds, great.away < 0 ? 1.0 : great_slower(great.ships[static_cast<std::size_t>(great.away)])) || (o.worlds.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
     if (!o.worlds.home() && (!o.world.home() || !o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;
     if (!voyage_valid(o.voyage, o.works) || (o.voyage.any() && !o.ship) || o.works.hauled_heavy_kg > voyage_got(o.voyage).heavy + 1e-6) return false;
     // It leaves only with the hauler home and empty, and the builder has nothing to do by then.

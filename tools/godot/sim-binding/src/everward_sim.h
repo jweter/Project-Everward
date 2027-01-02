@@ -220,7 +220,7 @@ public:
     Vector3 get_sky_hint(double radius) const;
     bool open_sky();
     bool mark_sky(Vector2 at);
-    bool cross_to_new_world(int64_t i);
+    bool cross_to_new_world(int64_t i, int64_t great = -1);
     bool go_to_new_site(int64_t site);
     bool hold_new_lander();
     bool leave_new_site();
