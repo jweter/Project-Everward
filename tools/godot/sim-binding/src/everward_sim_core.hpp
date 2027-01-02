@@ -5447,7 +5447,7 @@ public:
         s.at.velocity_mps=s.at.rate_rps={}; s.tow_s=0.0;
         return true;
     }
-    [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_));}
+    [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_,dock_));}
     [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m);}
     [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
