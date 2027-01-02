@@ -4,6 +4,7 @@
 #include "docking_check.hpp"
 #include "hauler_check.hpp"
 #include "whole_flight_check.hpp"
+#include "tow_check.hpp"
 #include "successor_check.hpp"
 #include "family_check.hpp"
 #include "factory_check.hpp"
@@ -27,7 +28,10 @@ int main(int count, char** words) {
     const std::string save{std::istreambuf_iterator<char>(file), {}};
     everward::binding::SimCore played;
     assert(played.load_json(save));
-    const auto mended = check_freight(check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))))));
+    check_tow_to_stern(played.save_json());
+    const auto welded = check_hauler(check_docking(played.save_json()));
+    check_tow_to_rock(welded);
+    const auto mended = check_freight(check_dock_works(check_space_dock(check_whole_flight(welded))));
     check_yard(check_factory(mended));
     const auto gone = check_successor(mended);
     check_family(gone);

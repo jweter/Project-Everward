@@ -1,38 +1,49 @@
-# Seas Mk I (design note)
+# Seas Mk I
 
-Status: **designed, not built.** The next slice after [Growing Mk I](GROWING_MK1.md), for the owner's
-"repopulate oceans if we can learn it".
+Status: **built; played by an automatic player, not yet by a person.** The slice after
+[Growing Mk I](GROWING_MK1.md), for the owner's "repopulate oceans if we can learn it".
 
 ## Player view
 
-1. **Learn.** As on land, nothing is taken. The sea of the living world teaches plankton, its leaves teach
-   kelp, and the ribbon and the longback, once the player has been accepted among them, teach swimmers.
-   Reef is learned from both: it needs plankton to eat and something that builds stone.
-2. **A sea body.** The lander builds a small swimming machine, driven from the ship by radio like the
-   bodies on the living world. It sees under water: red light goes first and nothing is far.
-3. **Ask the water first.** Three samples again, now below the surface. Crust on the land proves nothing
+1. **Learn.** As on land, nothing is taken. Having read the sea of the living world teaches iron and
+   plankton, its leaves teach kelp, a mirror crab watched for long enough teaches how stone is made from
+   water (reef), and the ribbons teach swimmers.
+2. **Dive.** X puts the player into the lander's small diver, X again back into the rover. W swims where
+   the eye looks, A and D turn, R and F go up and down. Each machine waits where it was left.
+3. **Ask the water first.** Three samples, at least 80 m apart. What was found on land proves nothing
    about the sea.
-4. **Feed it.** A dead sea is clear because it is starved. Rain carries minerals down from ground where
-   something grows, so a green shore feeds the water beside it. The player can also carry iron from
-   the ship, which real plankton is often short of.
-5. **Succession.** Plankton turns the water green and gives the first food. Kelp stands on rock where
-   light still reaches. Reef grows slowly in warm, clear, shallow water. Swimmers come last, and only
-   where there is enough to eat: too many, and they eat the kelp bare.
-6. **Balance.** Too much iron at once gives a bloom that dies, rots and takes the air out of the water.
-   Small amounts, often, are better.
+4. **Feed it.** An empty sea is clear because it is starving. Keys 1 to 5 let something go: iron first
+   (real plankton is often short of it), then plankton, kelp, reef and swimmers. A green shore feeds the
+   water beside it, so growing on land helps.
+5. **Balance.** Too much iron in green water blooms, rots and takes the air out of the water. Little and
+   often is better. It clears by itself.
+6. **A living sea** has swimmers in twelve squares. It goes on with nobody there. From orbit the coast is
+   green.
 
-From orbit the coast turns from blue to green. The first school of swimmers and a sea that keeps itself
-going for a year of that world are celebrated.
+Green water and a living sea are each celebrated, and the notes keep what was learned.
 
-## Rules to build on
+## Rules
 
-- The same 47 by 47 squares as on land, on those under water, with their own numbers and their own rules
-  name (`sea_minute_v1`), stepped once a game minute and saved beside `grow`.
-- The sea body reuses `BodyMove::swim` of `living_bodies.hpp`, and the sight under water of `tune()` in
-  `living_land.gd`.
-- Swimmers that the player made are not the animals of the living world. They are simpler, and the notes
-  say so.
+`new_sea.hpp`, rules name `sea_minute_v1`: the same 47 by 47 squares of 20 m as on land, for those under
+water, with iron, plankton, kelp, reef, swimmers and rot, stepped once a game minute together with the
+land. Light falls off with depth; kelp reaches 20 m down, reef 14 m. The same save always grows the same
+way. Saved as `sea` beside `grow` at a landing place, only once a diver was used. A save with something
+the player could not have learned, or with a sea on another clock, is refused.
+
+Without a green shore a living sea settles at fewer swimmers, because iron sinks and nothing brings more.
+
+## Code
+
+| Part | File |
+| --- | --- |
+| Rules and their test | `new_sea.hpp`, `new_sea_tests.cpp` |
+| Calls | `dive`, `sow_sea`, `get_sea`, `get_sea_here`, `get_sea_map`, `get_sea_next`, `get_sea_plants` |
+| The world under water | `new_sea_view.gd` |
+| Words and list | `new_sea_guide.gd`, `new_sea_bar.gd` (both on top of those for growing) |
+| Played through | `test_seas.gd` |
 
 ## Later
 
-Warming cold worlds and thickening thin air first; workers that tend; harm by what does not belong.
+- Warming cold worlds and thickening thin air first, so that they can have seas.
+- Workers that tend, and harm by what does not belong.
+- Larger animals for a sea that has been alive for long. They are not those of the living world.

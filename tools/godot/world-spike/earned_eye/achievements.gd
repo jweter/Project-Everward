@@ -51,7 +51,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "child", "body", "new-ground", "green-ground", "forest", "old-wrecks", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "child", "body", "new-ground", "green-ground", "forest", "green-water", "living-sea", "old-wrecks", "woken-house", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -158,8 +158,29 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 			add(out, "yard-" + String(p["id"]), 1 if p["on"] else 0, YARD[p["id"]][0], YARD[p["id"]][1], "", "Ship", "%d of 8 parts" % int(yard.get("count", 0)))
 	var berth: Dictionary = sim.get_berth() if sim.has_method("get_berth") else {}
 	var flown: Array = sim.get_own_ships() if sim.has_method("get_own_ships") else []
-	var own := flown.size() + (1 if berth.get("ready", false) else 0)
-	add(out, "yard-own", own, String((berth if berth.get("ready", false) else flown[-1])["drawing"]["name"]) if own > 0 else "A ship of your own", "You drew it. Now it is real.")
+	var again: bool = berth.get("refit", false)          # a ship of the player's in there, being rebuilt
+	var own := flown.size() + (1 if again or berth.get("ready", false) else 0)
+	add(out, "yard-own", own, String((berth if berth.get("ready", false) or flown.is_empty() else flown[-1])["drawing"]["name"]) if own > 0 else "A ship of your own", "You drew it. Now it is real.")
+	var versions := 0
+	var newest: Dictionary = {}
+	for s in flown:
+		versions += s["past"].size()
+		if not s["past"].is_empty() and float(s["since_s"]) >= float(newest.get("since_s", -INF)):
+			newest = s
+	if again:
+		versions += int(berth["versions"])
+		if berth["ready"]:
+			versions += 1
+			newest = berth
+	add(out, "refit", versions, "%s %s" % [newest["drawing"]["name"], newest["version"]] if not newest.is_empty() else "A rebuilt ship", "The same ship, and hardly a piece of it is.", "", "Ship")
+	var better := 0
+	var most := 1
+	for m in (sim.get_drawing_makes() if sim.has_method("get_drawing_makes") else {}).values():
+		better += int(m["known"]) - 1
+		most = maxi(most, int(m["known"]))
+	add(out, "makes", better, "Better ship parts", "Black glass, light in the seams. Nobody ever built them like this." if most > 2 else "You built it often enough to see how it should have been done.", "", "Parts worked out", "%d" % better)
+	var swarm: Dictionary = sim.get_swarm() if sim.has_method("get_swarm") else {}
+	add(out, "swarm", 1 if swarm.get("ready", false) else 0, "A swarm" if swarm.is_empty() else "%d × %s" % [int(swarm["count"]), swarm["drawing"]["name"]], "Very small, very many, and every one of them an eye of yours.")
 	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
 	var center: Dictionary = works.get("center", {})
 	var level := int(center.get("level", 0))
@@ -189,12 +210,21 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	var others: Dictionary = sim.get_new_worlds() if sim.has_method("get_new_worlds") else {}
 	var found := int(others.get("found", 0))
 	add(out, "found-world", found, "A new world" if found < 2 else "%d new worlds" % found, "It moved, and you saw it. Nobody had before you.")
+	var charted := int(others.get("charted", 0))
+	add(out, "swarm-map", charted, "A world on the map" if charted < 2 else "%d worlds on the map" % charted, "Your swarm flew round it until hardly anything was left unseen.")
 	var landed := int(others.get("landed", 0))
 	add(out, "new-ground", landed, "First landing" if landed < 2 else "Landing %d" % landed, "Your wheels stand on ground nobody has ever seen.")
 	var green := int(others.get("green", 0))
 	add(out, "green-ground", green, "Something lives there" if green < 2 else "%d places alive" % green, "That world was dead for as long as it has been. Then you came.")
 	var forests := int(others.get("forests", 0))
 	add(out, "forest", forests, "A forest" if forests < 2 else "%d forests" % forests, "You grew it from nothing, and it makes its own rain.")
+	var waters := int(others.get("green_seas", 0))
+	add(out, "green-water", waters, "Green water" if waters < 2 else "%d green seas" % waters, "It was clear because it was empty. Now every drop is full.")
+	var seas := int(others.get("living_seas", 0))
+	add(out, "living-sea", seas, "A living sea" if seas < 2 else "%d living seas" % seas, "Something swims there because of you.")
+	add(out, "lost-house", int(others.get("houses", 0)), "Somebody lived here", "A house stands on a world where nobody is.", "head")
+	var woken: int = others.get("woken", []).count(true)
+	add(out, "woken-house", woken, "It answers", "You said the number that was missing, and a whole house woke up.", "core", "Houses", "%d of 2" % woken)
 	var notes: Dictionary = world.get("notes", {})
 	for kind in notes:
 		var q: Dictionary = notes[kind]

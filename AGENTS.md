@@ -10,6 +10,8 @@ For G0–G5, prefer exact-head automated Godot parity, first-loop, save/load, fr
 
 **Shared MCP/SQLite handoffs:** the Iron God mailbox and Iron Memory are advisory pointers to relevant PRs/issues/evidence, not execution or decision authority. Confirm everything against the actual repo and current GitHub checks. Do not copy private owner reference images, raw third-party wallpapers, secrets, or unlicensed material into this public repository; only approved derived palettes/provenance-governed assets may be committed.
 
+**Never take progress away (owner rule, 2027-01-02):** no key, card, menu or NEXT step may lead back to an earlier state or force the player to repeat what they already did. Only loading a save on purpose does. Read `docs/NO_LOST_PROGRESS.md` before adding a key, a card or a way to get stuck.
+
 ## Required reading
 
 Before selecting or implementing substantial work, read:

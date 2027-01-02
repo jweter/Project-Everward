@@ -6,6 +6,8 @@ const New := preload("res://earned_eye/new_world_shaders.gd")
 const Looks := preload("res://earned_eye/new_world_looks.gd")
 const Sights := preload("res://earned_eye/new_world_sights.gd")
 const Growth := preload("res://earned_eye/new_growth_view.gd")
+const Brine := preload("res://earned_eye/new_sea_view.gd")
+const Colony := preload("res://earned_eye/lost_colony.gd")
 const ROWS := 40             # of the picture of the land, at a time
 
 var world: Dictionary
@@ -19,7 +21,9 @@ var steams: Array[ShaderMaterial] = []
 var sights: Array[Node3D] = []
 var dust: ShaderMaterial
 var pebbles: ShaderMaterial
+var brine: Node3D            # what lives in the water, if anything could (docs/SEAS_MK1.md)
 var growth: Node3D           # null where nothing could grow (docs/GROWING_MK1.md)
+var house: Node3D            # of another people, where there is one (docs/LOST_COLONIES_MK1.md)
 
 func begin(native: Object, quality: String, here: Dictionary) -> void:
 	name = "NewLand"
@@ -57,6 +61,16 @@ func begin(native: Object, quality: String, here: Dictionary) -> void:
 		jobs.append(_sight.bind(k))
 	if not native.get_growth_map().is_empty():
 		jobs.append(_life)
+	if native.get_new_worlds().has("colony"):
+		jobs.append(_house)
+	if not native.get_sea_map().is_empty():
+		jobs.append(_depths)
+
+func _depths() -> void:
+	brine = Brine.new()
+	add_child(brine)
+	brine.begin(self)
+	brine.build_all()
 
 func _life() -> void:
 	growth = Growth.new()
@@ -246,6 +260,11 @@ func _weather() -> void:
 func _stand() -> void:
 	lander.position.y = sim.get_new_ground(PackedVector2Array([Vector2.ZERO]))[0] - 0.03
 
+func _house() -> void:
+	house = Colony.new()
+	house.begin(sim.get_new_worlds()["colony"], func(at: Vector3): return sim.get_new_ground(PackedVector2Array([Vector2(at.x, at.z)]))[0], preset)
+	add_child(house)
+
 func _sight(k: int) -> void:
 	var all: PackedFloat32Array = sim.get_new_sights()
 	var one: Node3D = Sights.build(Sights.KINDS[int(all[k*7])], int(ground["seed"]) + k, self)
@@ -307,6 +326,8 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 	environment.fog_sun_scatter = 0.10*day
 	environment.fog_density = lerpf(0.00006, 0.00022, thick) + 0.0016*wet + 0.0075*stir + 0.0006*veil
 	environment.fog_sky_affect = 0.0
+	environment.fog_aerial_perspective = 0.75
+	environment.adjustment_saturation = 1.16
 	environment.volumetric_fog_density = (lerpf(0.0008, 0.0035, thick) + 0.010*maxf(wet, stir))
 	environment.volumetric_fog_albedo = Color(haze.r, haze.g, haze.b).lerp(Color(0.9, 0.9, 0.9), 0.4)
 	var told_sky := {"sun":toward, "sun_r":Looks.sun_r(world), "thick":thick, "zenith":looks["zenith"], "low":looks["low"], "dusk_c":looks["dusk_c"], "veil":veil, "dust":stir, "cloud":cloud, "cloud_c":looks["cloud_c"], "wet":wet, "clock":clock, "wind":wind,
@@ -344,3 +365,12 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 		drops[i].visible = much > 0.01
 	if lander != null:
 		lander.get_node("Beacon").light_energy = 1.4*smoothstep(0.10, -0.06, up)
+
+## Under water, or only beside it. info: get_new_worlds.
+func below(info: Dictionary, under: bool, eye: Vector3, t: float) -> void:
+	tune(info.merged({"night_eye":false}), false, under, under, eye)
+	if brine != null:
+		brine.show_sea(eye, under, environment_up, t)
+	if under:
+		for one in drops:
+			one.visible = false

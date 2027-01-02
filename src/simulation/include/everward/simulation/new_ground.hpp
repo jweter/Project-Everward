@@ -286,6 +286,29 @@ inline std::vector<NewStone> new_stones(const NewGround& g, double x0, double z0
 // ---- What there is to find. Only where wheels can get to from the lander.
 inline constexpr double new_roam_m = 460.0, new_steep = 0.62, new_wade_m = 0.35;
 inline bool new_can_be(const NewGround& g, double x, double z) { return std::hypot(x, z) <= new_roam_m && (!g.sea || new_height(g, x, z) > -new_wade_m); }
+// From the lander outward over ground a wheel can take, in squares, the nearest first.
+inline constexpr int new_reach_half = 54; inline constexpr double new_reach_cell_m = 8.0;
+struct NewReach {
+    std::vector<double> high; std::vector<char> can; std::vector<std::pair<int, int>> cells;
+    static std::size_t at(int i, int j) { return static_cast<std::size_t>((j + new_reach_half) * (2 * new_reach_half + 1) + i + new_reach_half); }
+};
+inline NewReach new_reach(const NewGround& g) {
+    constexpr int half = new_reach_half, wide = 2 * half + 1; constexpr double cell = new_reach_cell_m;
+    NewReach r; auto& high = r.high; auto& can = r.can; auto& next = r.cells; const auto at = NewReach::at;
+    high.resize(static_cast<std::size_t>(wide * wide)); can.assign(high.size(), 0);
+    for (int j = -half; j <= half; ++j) for (int i = -half; i <= half; ++i) high[at(i, j)] = new_height(g, i * cell, j * cell);
+    next.push_back({0, 0}); can[at(0, 0)] = 1;
+    for (std::size_t n = 0; n < next.size(); ++n) {
+        const auto [i, j] = next[n];
+        for (const auto& [a, b] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+            const int p = i + a, q = j + b;
+            if (std::abs(p) > half || std::abs(q) > half || can[at(p, q)] || std::hypot(p * cell, q * cell) > new_roam_m - 20.0) continue;
+            if (std::abs(high[at(p, q)] - high[at(i, j)]) > 0.36 * cell || (g.sea && high[at(p, q)] < 0.5)) continue;
+            can[at(p, q)] = 1; next.push_back({p, q});
+        }
+    }
+    return r;
+}
 struct NewSight { int kind{}; double x{}, z{}, y{}, turn{}, size{}; };
 inline std::array<NewSight, new_sight_count> new_sights_make(const NewWorldFacts& w, std::size_t site) {
     using namespace world_detail;
@@ -297,21 +320,8 @@ inline std::array<NewSight, new_sight_count> new_sights_make(const NewWorldFacts
     auto pool = pools[static_cast<std::size_t>(w.kind)];
     std::uint64_t s = static_cast<std::uint64_t>(g.seed) ^ 0x5347u;
     for (std::size_t k = pool.size() - 1; k > 1; --k) std::swap(pool[k], pool[1 + new_detail::draw(s, 0, static_cast<unsigned>(k - 1))]);   // the first is the one this kind of world is for
-    // From the lander outward over ground a wheel can take.
-    constexpr int half = 54; constexpr double cell = 8.0; constexpr int wide = 2 * half + 1;
-    std::vector<double> high(static_cast<std::size_t>(wide * wide));
-    const auto at = [](int i, int j) { return static_cast<std::size_t>((j + half) * wide + i + half); };
-    for (int j = -half; j <= half; ++j) for (int i = -half; i <= half; ++i) high[at(i, j)] = new_height(g, i * cell, j * cell);
-    std::vector<char> can(high.size(), 0); std::vector<std::pair<int, int>> next{{0, 0}}; can[at(0, 0)] = 1;
-    for (std::size_t n = 0; n < next.size(); ++n) {
-        const auto [i, j] = next[n];
-        for (const auto& [a, b] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
-            const int p = i + a, q = j + b;
-            if (std::abs(p) > half || std::abs(q) > half || can[at(p, q)] || std::hypot(p * cell, q * cell) > new_roam_m - 20.0) continue;
-            if (std::abs(high[at(p, q)] - high[at(i, j)]) > 0.36 * cell || (g.sea && high[at(p, q)] < 0.5)) continue;
-            can[at(p, q)] = 1; next.push_back({p, q});
-        }
-    }
+    const auto reach = new_reach(g); const auto& high = reach.high; const auto& next = reach.cells;
+    constexpr int half = new_reach_half; constexpr double cell = new_reach_cell_m; const auto at = NewReach::at;
     std::array<NewSight, new_sight_count> out;
     const double first = new_detail::part(s);
     for (std::size_t k = 0; k < out.size(); ++k) {

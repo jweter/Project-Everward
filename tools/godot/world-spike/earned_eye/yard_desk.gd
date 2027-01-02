@@ -25,9 +25,14 @@ var design_button: Button                 # to the drawing board (docs/SHIP_DESI
 var berth_row: HBoxContainer              # the player's own ship, beside the yard
 var berth_line: Label
 var berth_off: Button
+var swarm_row: HBoxContainer              # very small ones, many at once (docs/SWARM_MK1.md)
+var swarm_line: Label
+var swarm_off: Button
+var swarm_sure := 0.0
 var fleet_row: HBoxContainer              # the ships that left the berth, one at a time
 var fleet_line: Label
-var fleet_buttons: Dictionary = {}         # next, fly, home
+var fleet_buttons: Dictionary = {}         # next, fly, home, refit, history
+var fleet_acts: HBoxContainer
 var fleet_at := 0
 var berth_fly: Button
 var name_box: HBoxContainer
@@ -52,7 +57,7 @@ func mount(eye: Node) -> void:
 	box.custom_minimum_size.x = WIDE
 	box.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 6)
+	column.add_theme_constant_override("separation", 5)
 	box.add_child(column)
 	title = Look.text("SHIPYARD", Look.HEADING)
 	title.theme_type_variation = "HeadingLabel"
@@ -74,6 +79,14 @@ func mount(eye: Node) -> void:
 	berth_fly = _button(berth_row, "Fly it", func() -> void: _told(host.fly_craft(-1)))
 	_small(berth_off)
 	_small(berth_fly)
+	swarm_row = HBoxContainer.new()
+	column.add_child(swarm_row)
+	swarm_line = Look.text("", Look.SMALL, Look.ICE)
+	swarm_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	swarm_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	swarm_row.add_child(swarm_line)
+	swarm_off = _button(swarm_row, "Melt it down", melt_swarm)
+	_small(swarm_off)
 	fleet_row = HBoxContainer.new()
 	column.add_child(fleet_row)
 	fleet_line = Look.text("", Look.SMALL, Look.ICE)
@@ -84,6 +97,14 @@ func mount(eye: Node) -> void:
 			host.sim.tow_own_ship(fleet_at)
 			refresh()], ["fly", "Fly it", func() -> void: _told(host.fly_craft(fleet_at))]]:
 		fleet_buttons[b[0]] = _button(fleet_row, b[1], b[2])
+		_small(fleet_buttons[b[0]])
+	fleet_acts = HBoxContainer.new()
+	column.add_child(fleet_acts)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fleet_acts.add_child(gap)
+	for b in [["history", "What it was before", func() -> void: host.ship_history.open(fleet_at)], ["refit", "Rebuild it", func() -> void: host.design_desk.open_refit(fleet_at)]]:
+		fleet_buttons[b[0]] = _button(fleet_acts, b[1], b[2])
 		_small(fleet_buttons[b[0]])
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 2)
@@ -298,6 +319,11 @@ func refresh() -> void:
 	berth_fly.visible = not berth.is_empty() and berth["ready"]
 	berth_fly.disabled = String(berth.get("fly_blocker", "")) != ""
 	berth_fly.tooltip_text = String(berth.get("fly_blocker", ""))
+	var swarm: Dictionary = yard.get("swarm", {})
+	swarm_row.visible = not swarm.is_empty()
+	swarm_line.text = Shipyard.swarm_line(yard)
+	swarm_off.text = "Sure? Press again" if swarm_sure > 0.0 else "Melt it down"
+	swarm_off.tooltip_text = "Their iron goes back to the dock, as much as its stores can hold. The gas in their tanks is lost."
 	_show_fleet()
 	work_bar.visible = String(yard["making"]) != ""
 	work_bar.value = float(yard["make_share"])
@@ -331,6 +357,7 @@ func refresh() -> void:
 func _show_fleet() -> void:
 	var ships: Array = host.sim.get_own_ships() if host.sim.has_method("get_own_ships") else []
 	fleet_row.visible = not ships.is_empty()
+	fleet_acts.visible = fleet_row.visible
 	if ships.is_empty():
 		return
 	fleet_at = posmod(fleet_at, ships.size())
@@ -340,7 +367,23 @@ func _show_fleet() -> void:
 	fleet_buttons["next"].visible = ships.size() > 1
 	fleet_buttons["home"].disabled = bool(d["towed"])
 	fleet_buttons["fly"].disabled = String(d["blocker"]) != ""
+	var berth: Dictionary = host.sim.get_berth()
+	fleet_buttons["refit"].disabled = not d["moored"] or not berth.is_empty()
+	fleet_buttons["refit"].tooltip_text = "%s is in the berth" % berth["drawing"]["name"] if not berth.is_empty() else "" if d["moored"] else "Bring it home first"
+	fleet_buttons["history"].disabled = d["past"].is_empty()
+	fleet_buttons["history"].tooltip_text = "It is still as it was first built" if d["past"].is_empty() else ""
 	fleet_buttons["fly"].tooltip_text = String(d["blocker"])
+
+## A second press within a few seconds does it.
+func melt_swarm() -> void:
+	if swarm_sure <= 0.0:
+		swarm_sure = 5.0
+		refresh()
+		return
+	swarm_sure = 0.0
+	host.sim.melt_swarm()
+	host.free_flight.read_yard(host.sim)
+	refresh()
 
 func next_craft() -> void:
 	fleet_at += 1
@@ -371,12 +414,13 @@ func _process(delta: float) -> void:
 		close()
 		return
 	since += delta
+	swarm_sure = maxf(0.0, swarm_sure - delta)
 	if since >= 0.25:
 		since = 0.0
 		refresh()
 
 func _input(event: InputEvent) -> void:
-	if not visible or host.design_desk.visible or not event is InputEventKey or not event.pressed:
+	if not visible or host.design_desk.visible or host.ship_history.visible or not event is InputEventKey or not event.pressed:
 		return
 	if event.keycode == KEY_ESCAPE or event.keycode == KEY_Y and not name_edit.has_focus():
 		close()

@@ -781,6 +781,8 @@ func read_yard(sim: Object) -> void:
 	yard = sim.get_yard() if not works.is_empty() and sim.has_method("get_yard") else {}
 	if not yard.is_empty() and sim.has_method("get_berth"):
 		yard["berth"] = sim.get_berth()
+	if not yard.is_empty() and sim.has_method("get_swarm"):
+		yard["swarm"] = sim.get_swarm()
 
 func _show_yard(delta: float) -> void:
 	if away() or yard.is_empty() or dock == null or rock == null:
@@ -797,6 +799,10 @@ func _show_yard(delta: float) -> void:
 	if want_berth and shipyard.own != null:
 		want_berth = false
 		look_at_berth()
+	if want_rack and shipyard.rack != null:
+		want_rack = false
+		look_at_yard()
+		shipyard.look = 4
 	if shipyard.burn > was and not busy():     # it is whole: see its first burn
 		look_at_yard()
 		shipyard.look = 0
@@ -813,6 +819,8 @@ func yard_title() -> String:
 		return "SEEN FROM THE BRIDGE OF %s" % Shipyard.ship_name(yard).to_upper()
 	if shipyard.look == 3:
 		return Shipyard.berth_line(yard).to_upper()
+	if shipyard.look == 4:
+		return Shipyard.swarm_line(yard).to_upper()
 	return "THE SHIPYARD" if String(yard["name"]) == "" else "%s IN THE YARD" % String(yard["name"]).to_upper()
 
 func yard_busy() -> bool:
@@ -820,7 +828,8 @@ func yard_busy() -> bool:
 
 func berth_growing() -> bool:
 	var b: Dictionary = yard.get("berth", {})
-	return not b.is_empty() and not b["ready"]
+	var s: Dictionary = yard.get("swarm", {})
+	return not b.is_empty() and not b["ready"] or not s.is_empty() and not s["ready"]
 
 func yard_view() -> bool:
 	return from_yard and not away() and shipyard != null and not yard.is_empty() and not far_view() and not foot_view() and not tug_view()
@@ -849,6 +858,7 @@ func yard_pick(id: String) -> void:
 func next_yard_look() -> void:
 	shipyard.look = shipyard.next_look()
 
+var want_rack := false
 var want_berth := false              # as soon as it is there to be seen
 func look_at_berth() -> void:
 	look_at_yard()
@@ -1464,16 +1474,21 @@ func joined_keys() -> Array:
 	var keys: Array = [["Q", "your own eye" if from_stern else "your stern's eye"]]
 	if can_weld():
 		keys.append(["G", "weld the break"])
-	elif float(hauling.get("weld_share", 0.0)) <= 0.0:
-		keys.append(["G", "let go"])
 	if not hauling.is_empty() and not bool(hauling["ordered"]):
 		keys.append(["H", "hauler for hull plates" if next_cargo() == "plates" else "hauler for gas"])
 	keys.append_array([["T", "time-lapse"], ["B", "flight log"], ["Tab", "onboard computer"]])
 	return keys
 
+## Too little gas to get anywhere, and the hauler at home can come for it (docs/NO_LOST_PROGRESS.md).
+func adrift() -> bool:
+	return bool(info.get("adrift", false))
+
+func towing() -> bool:
+	return bool(info.get("towing", false))
+
 ## Everything the pilot can press, once there is something to steer.
 func flying_keys() -> Array:
-	if arriving > 0.0:
+	if arriving > 0.0 or towing():
 		return []
 	if wheel.driving():
 		return wheel.key_list(dug)
@@ -1481,6 +1496,8 @@ func flying_keys() -> Array:
 		return fleet.keys(String(info["scheme_name"])) + [["Tab", "onboard computer"]]
 	if tug.flying():
 		return tug.key_list()
+	if adrift() and not jose.on:
+		return [["H", "call the hauler to tow you"], ["Space", "stop"], ["B", "flight log"], ["Tab", "onboard computer"]]
 	var keys: Array = [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", String(info["scheme_name"])]]
 	if whole():
 		if held_still():
@@ -1605,6 +1622,10 @@ func order() -> String:
 		return try_engine().left(1).to_upper() + try_engine().substr(1)
 	if arriving > 0.0:
 		return ""
+	if towing():
+		return "The hauler has you in tow, and brings you in"
+	if adrift():
+		return ("The tank is empty. " if float(info["gas_kg"]) <= 0.05 else "The gas is as good as gone. ") + "Press H: your hauler comes and tows you"
 	if in_ring:
 		return leave_ring().left(1).to_upper() + leave_ring().substr(1)
 	if jose.on:
@@ -1633,6 +1654,10 @@ func brisk() -> float:
 ## One plain instruction, for the view and for the NEXT card. It stands until it is
 ## done, so that nobody has to tap a key at the edge of a limit.
 func advice() -> String:
+	if towing():
+		return "watch"
+	if adrift():
+		return "press H: your hauler comes and tows you"
 	if said == "" and not info.is_empty():
 		_think()
 	return said
@@ -1709,7 +1734,7 @@ func _think() -> void:
 		doing = "push"
 	match doing:
 		"empty":
-			said = "Out of gas. Open Saves [F5] to review your checkpoints"
+			said = "the tank is empty: coast"
 		"stop":
 			said = "hold Space to stop beside it"
 		"slow":

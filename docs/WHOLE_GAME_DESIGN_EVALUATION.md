@@ -26,14 +26,14 @@ Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 co
 | Variety and replay | U | | |
 | Wanting to go on | U | | |
 | Easy to read and use | 3 | low | Keys cannot be changed. Long cards were cut short (fixed here). |
-| Nothing gets lost | 3 | high | #774 closed the worst trap. #827 closes the others and is not merged. |
+| Nothing gets lost | 3 | high | #774 closed the worst trap. #827 closed the others, merged with #825. Nobody has flown it by hand yet. |
 | Fun | U | | Only a person can say. |
 
 **Ranked list**
 
 | | What | Why it ranks here | Done when |
 | --- | --- | --- | --- |
-| 1 | Merge #827, no lost progress | Losing an evening is worse than any dull minute | It is merged and Jeremy flies once without a repeat |
+| 1 | No lost progress (#827, merged) | Losing an evening is worse than any dull minute | Jeremy flies once without a repeat |
 | 2 | The lost graphics device (#776) | It ends the game. Speed was improved in #778, #779 and #811, the crash was never reproduced | An evening on the Iris Xe laptop on Godot 4.8 without it |
 | 3 | [Hand on the drill](HAND_ON_THE_DRILL_MK1.md) (built) | A third of the steps to orbit are drilling and cutting | Jeremy uses E without being told to, and wants to |
 | 4 | Hunches: say what a test will show before it runs | Research is guessing and finding out, and the player does neither now | A right hunch gives something real, a wrong one costs nothing |
@@ -49,7 +49,7 @@ Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 co
 | Finding | Now |
 | --- | --- |
 | Long NEXT cards widen the screen or lose text | Real, and small. With the game's own font, 1 of the 192 cards seen on parts of the plain and the workshop road was too wide, in a 960 pixel window only. At 1280 pixels, 39 had a line cut short whose full text was not on the button. Fixed by that audit's change. |
-| Progress lost by accident | Worst case fixed in #774, the rest in #827, which is open |
+| Progress lost by accident | Worst case fixed in #774, the rest in #827, merged with #825 |
 | Graphics device loss | Still open, see 2 |
 | Waking up to orbit not verified | Automatic players finish it on every change. No person has since December 27 |
 | Controls | The reports of December 27 were answered in #811. How they feel is not known |

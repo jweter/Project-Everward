@@ -218,7 +218,7 @@ func step(delta: float) -> bool:
 		said = ""
 	if fast and under_way() == false and was in ["out", "back"] or fast and was_waiting and falling():
 		stop_fast("")
-	elif fast and on_ground():
+	elif fast and watching():
 		var new_ones: Array = guide.open_now().filter(func(one): return not one in open_before)
 		if not new_ones.is_empty():
 			stop_fast(guide.event(new_ones[0]))
@@ -229,6 +229,10 @@ func _pace(cost_s: float, frame_s: float) -> void:
 		ceiling = maxf(60.0, ceiling*0.9)
 	elif cost_s < 0.35*frame_s:
 		ceiling = minf(FAST, ceiling*1.02)
+
+## Where time that was let go stops by itself when something happens.
+func watching() -> bool:
+	return on_ground()
 
 func let_time_go() -> void:
 	if falling() or reading():
