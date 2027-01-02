@@ -2,7 +2,7 @@ extends RefCounted
 ## What the heavy ship, its yard and the builder bot are made of (docs/SHIPYARD_MK1.md): armoured
 ## blocks with plates, vents and fittings on them, limbs with pistons, and the dress they wear.
 const Prime := preload("res://earned_eye/prime_hull.gd")
-const MATS := ["dark", "plate", "gold", "black", "bare", "white", "orange", "lamp", "blue", "window", "lens", "hot", "glass", "leaf", "water", "panel", "soil"]
+const MATS := ["dark", "plate", "gold", "black", "bare", "white", "orange", "lamp", "blue", "window", "lens", "hot", "glass", "leaf", "water", "panel", "soil", "onyx", "seam"]
 
 static var _dress: Dictionary = {}
 static var _ghost: ShaderMaterial
@@ -55,9 +55,11 @@ static func dress(what: String) -> Material:
 			"black": _dress[what] = Prime.hose()
 			"bare": _dress[what] = Prime.metal(Color(0.47, 0.46, 0.45), 0.95, 0.24, 0.4, Color(0.75, 0.73, 0.70), 0.5)
 			"white": _dress[what] = Prime.metal(Color(0.66, 0.655, 0.635), 0.15, 0.42, 0.55, Color(0.42, 0.41, 0.40))
+			"onyx": _dress[what] = Prime.metal(Color(0.030, 0.034, 0.044), 0.55, 0.16, 0.25, Color(0.16, 0.18, 0.22), 0.3)
 			"orange": _dress[what] = Prime.metal(Color(0.72, 0.27, 0.035), 0.20, 0.42, 0.6, Color(0.55, 0.42, 0.30))
 			"lamp": _dress[what] = light(Color(1.0, 0.84, 0.60), 9.0)
 			"blue": _dress[what] = light(Color(0.55, 0.80, 1.0), 9.0)
+			"seam": _dress[what] = light(Color(0.45, 0.74, 1.0), 2.2)
 			"lens": _dress[what] = _lens()
 			"hot": _dress[what] = _hot()
 			"window": _dress[what] = _pane()
@@ -133,12 +135,14 @@ static func ghost() -> ShaderMaterial:
 ## One lump being made: a mesh for every dress that it uses.
 class Lump:
 	var kits: Dictionary = {}
+	var swap: Dictionary = {}        # dress -> the one worn instead
 	var frame := Transform3D.IDENTITY:
 		set(value):
 			frame = value
 			for kit in kits.values():
 				kit.frame = value
 	func on(what: String) -> Prime.Kit:
+		what = swap.get(what, what)
 		if not kits.has(what):
 			var kit := Prime.Kit.new()
 			kit.stride = 0.16
@@ -174,7 +178,7 @@ class Lump:
 			node.name = what
 			node.mesh = kits[what].done()
 			node.material_override = dress(what)
-			if what in ["lamp", "blue", "window", "glass"]:
+			if what in ["lamp", "blue", "seam", "window", "glass"]:
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			under.add_child(node)
 	static func dress(what: String) -> Material:

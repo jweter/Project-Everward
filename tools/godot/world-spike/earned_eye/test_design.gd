@@ -44,14 +44,14 @@ func run() -> void:
 	await process_frame
 
 	# Every ready-made drawing is a ship that would fly, and has a model for each part.
-	check(desk.sources.size() == 9, "nine drawings to begin from: %d" % desk.sources.size())
+	check(desk.sources.size() == 14, "fourteen drawings to begin from: %d" % desk.sources.size())
 	for i in range(desk.sources.size()):
 		desk.begin_from(i)
 		await process_frame
 		check(desk.checked["faults"].is_empty(), "%s would fly" % desk.drawing["name"])
-		check(desk.ship.starts.size() == desk.drawing["body"].size(), "and is drawn whole")
+		check(desk.ship.seats.size() == desk.drawing["body"].size(), "and is drawn whole")
 	for part in eye.sim.get_drawing_parts():
-		check(desk.WORDS.has(part["id"]) and desk.part_buttons.has(part["id"]), "%s is on the board" % part["id"])
+		check(desk.WORDS.has(part["base"]) and desk.part_buttons.has(part["base"]), "%s is on the board" % part["id"])
 	desk.begin_from(0)
 	await process_frame
 	await process_frame
@@ -106,6 +106,40 @@ func run() -> void:
 	desk.add_part("solar")
 	check(desk.drawing["outside"].size() == before + 4, "four go all the way round: %d" % (desk.drawing["outside"].size() - before))
 
+	# The forms (docs/SHIP_FORMS_MK1.md): the same parts, joined in another way.
+	check(Array(eye.sim.get_drawing_forms()) == desk.FORMS.keys(), "every form has its button")
+	desk.begin_from(0)
+	await process_frame
+	var parts_before: Dictionary = desk.drawing.duplicate(true)
+	check(desk.drawing["form"] == "line" and desk.ship.beams == null, "the probe is a line")
+	var straight: float = desk.checked["long_m"]
+	var light: float = desk.checked["dry_kg"]
+	for id in desk.form_buttons:
+		var button: Button = desk.form_buttons[id]
+		check(screen.encloses(button.get_global_rect()), "its button is on the screen")
+		button.pressed.emit()
+		check(desk.drawing["form"] == id and button.button_pressed, "%s is picked" % id)
+		if id != "line":
+			check(desk.checked["long_m"] < straight and desk.checked["dry_kg"] > light and desk.ship.beams != null, "it is shorter, and its beams weigh something")
+		check(desk.drawing["body"] == parts_before["body"] and desk.drawing["outside"] == parts_before["outside"], "and has the same parts")
+		await process_frame
+		desk.aim(0.0)
+		var inside := Rect2(desk.LEFT, 0, root.size.x - desk.LEFT - desk.RIGHT, root.size.y)
+		for i in range(desk.ship.seats.size()):
+			var spot: Vector2 = desk.screen(desk.ship.global_transform*desk.ship.seats[i]*Vector3(0, 0, desk._long(i)*0.5))
+			check(inside.has_point(spot), "%s: part %d is in the picture" % [id, i])
+		var seen := {}
+		for turn in range(8):                # from all round, every part can be pointed at
+			desk.yaw = TAU*turn/8.0
+			desk.aim(0.0)
+			for i in range(desk.ship.seats.size()):
+				if desk.body_under(desk.screen(desk.ship.global_transform*desk.ship.seats[i]*Vector3(0, 0, desk._long(i)*0.5))) == i:
+					seen[i] = true
+		check(seen.size() == desk.ship.seats.size(), "%s: %d of %d parts can be pointed at" % [id, seen.size(), desk.ship.seats.size()])
+	desk.undo()
+	check(desk.drawing["form"] == "star", "undo brings back the form before: " + desk.drawing["form"])
+	desk.yaw = 0.75
+
 	# What is wrong is said in words.
 	desk.begin_from(0)
 	desk.pick_body(desk.drawing["body"].find("reactor"))
@@ -130,6 +164,16 @@ func run() -> void:
 	check(eye.sim.get_drawings().size() == 1, "keeping it again changes it, and makes no second one")
 	desk.drop()
 	check(eye.sim.get_drawings().is_empty() and not desk.drop_button.visible, "and it can be thrown away")
+
+	desk.begin_from(0)
+	desk.reform("ring")
+	desk.name_edit.text = "Hoop"
+	desk.name_edit.text_changed.emit("Hoop")
+	desk.keep()
+	json = eye.sim.save_json()
+	check(eye.sim.load_json(json) and eye.sim.save_json() == json and eye.sim.get_drawings()[0]["form"] == "ring", "a save holds its form")
+	check(eye.sim.load_json(json.replace("\"ring\"", "\"knot\"")) == false, "and no form that there is not")
+	desk.drop()
 
 	# Undo goes back to an older drawing, and the board knows that the yard still holds the newer one.
 	desk.begin_from(0)

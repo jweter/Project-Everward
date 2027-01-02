@@ -765,6 +765,8 @@ func read_yard(sim: Object) -> void:
 	yard = sim.get_yard() if not works.is_empty() and sim.has_method("get_yard") else {}
 	if not yard.is_empty() and sim.has_method("get_berth"):
 		yard["berth"] = sim.get_berth()
+	if not yard.is_empty() and sim.has_method("get_swarm"):
+		yard["swarm"] = sim.get_swarm()
 
 func _show_yard(delta: float) -> void:
 	if away() or yard.is_empty() or dock == null or rock == null:
@@ -781,6 +783,10 @@ func _show_yard(delta: float) -> void:
 	if want_berth and shipyard.own != null:
 		want_berth = false
 		look_at_berth()
+	if want_rack and shipyard.rack != null:
+		want_rack = false
+		look_at_yard()
+		shipyard.look = 4
 	if shipyard.burn > was and not busy():     # it is whole: see its first burn
 		look_at_yard()
 		shipyard.look = 0
@@ -797,6 +803,8 @@ func yard_title() -> String:
 		return "SEEN FROM THE BRIDGE OF %s" % Shipyard.ship_name(yard).to_upper()
 	if shipyard.look == 3:
 		return Shipyard.berth_line(yard).to_upper()
+	if shipyard.look == 4:
+		return Shipyard.swarm_line(yard).to_upper()
 	return "THE SHIPYARD" if String(yard["name"]) == "" else "%s IN THE YARD" % String(yard["name"]).to_upper()
 
 func yard_busy() -> bool:
@@ -804,7 +812,8 @@ func yard_busy() -> bool:
 
 func berth_growing() -> bool:
 	var b: Dictionary = yard.get("berth", {})
-	return not b.is_empty() and not b["ready"]
+	var s: Dictionary = yard.get("swarm", {})
+	return not b.is_empty() and not b["ready"] or not s.is_empty() and not s["ready"]
 
 func yard_view() -> bool:
 	return from_yard and not away() and shipyard != null and not yard.is_empty() and not far_view() and not foot_view() and not tug_view()
@@ -833,6 +842,7 @@ func yard_pick(id: String) -> void:
 func next_yard_look() -> void:
 	shipyard.look = shipyard.next_look()
 
+var want_rack := false
 var want_berth := false              # as soon as it is there to be seen
 func look_at_berth() -> void:
 	look_at_yard()

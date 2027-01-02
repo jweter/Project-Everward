@@ -109,6 +109,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("name_yard_ship", "name"), &EverwardSim::name_yard_ship);
     ClassDB::bind_method(D_METHOD("get_drawing_parts"), &EverwardSim::get_drawing_parts);
     ClassDB::bind_method(D_METHOD("get_drawing_starts"), &EverwardSim::get_drawing_starts);
+    ClassDB::bind_method(D_METHOD("get_drawing_makes"), &EverwardSim::get_drawing_makes);
+    ClassDB::bind_method(D_METHOD("check_refit", "which", "drawing"), &EverwardSim::check_refit);
+    ClassDB::bind_method(D_METHOD("refit_ship", "which", "drawing"), &EverwardSim::refit_ship);
+    ClassDB::bind_method(D_METHOD("get_drawing_forms"), &EverwardSim::get_drawing_forms);
+    ClassDB::bind_method(D_METHOD("get_drawing_frame", "drawing"), &EverwardSim::get_drawing_frame);
     ClassDB::bind_method(D_METHOD("get_drawings"), &EverwardSim::get_drawings);
     ClassDB::bind_method(D_METHOD("check_drawing", "drawing", "was"), &EverwardSim::check_drawing);
     ClassDB::bind_method(D_METHOD("keep_drawing", "drawing", "was"), &EverwardSim::keep_drawing);
@@ -197,6 +202,15 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_growth_trees","from_i","from_j","wide"),&EverwardSim::get_growth_trees);
     ClassDB::bind_method(D_METHOD("get_growth_next","seed"),&EverwardSim::get_growth_next);
     ClassDB::bind_method(D_METHOD("sow_seed","seed"),&EverwardSim::sow_seed);
+    ClassDB::bind_method(D_METHOD("get_swarm"),&EverwardSim::get_swarm);
+    ClassDB::bind_method(D_METHOD("get_swarm_blocker","name"),&EverwardSim::get_swarm_blocker);
+    ClassDB::bind_method(D_METHOD("begin_swarm","name","count"),&EverwardSim::begin_swarm);
+    ClassDB::bind_method(D_METHOD("melt_swarm"),&EverwardSim::melt_swarm);
+    ClassDB::bind_method(D_METHOD("get_swarm_ring_blocker","tilt_deg"),&EverwardSim::get_swarm_ring_blocker);
+    ClassDB::bind_method(D_METHOD("send_swarm","tilt_deg"),&EverwardSim::send_swarm);
+    ClassDB::bind_method(D_METHOD("call_swarm"),&EverwardSim::call_swarm);
+    ClassDB::bind_method(D_METHOD("get_swarm_spots"),&EverwardSim::get_swarm_spots);
+    ClassDB::bind_method(D_METHOD("get_chart","world"),&EverwardSim::get_chart);
     ClassDB::bind_method(D_METHOD("scan_new_site","world","site","share"),&EverwardSim::scan_new_site);
     ClassDB::bind_method(D_METHOD("set_new_eye","eye"),&EverwardSim::set_new_eye);
     ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
@@ -2720,11 +2734,11 @@ Dictionary drawing_out(const everward::simulation::ShipDrawing& x) {
     Array body, outside;
     for (const auto& id : x.body) body.push_back(String(id.c_str()));
     for (const auto& f : x.outside) { Dictionary q; q["on"] = f.on; q["row"] = f.row; q["side"] = f.side; q["part"] = String(f.part.c_str()); outside.push_back(q); }
-    d["body"] = body; d["outside"] = outside;
+    d["body"] = body; d["outside"] = outside; d["form"] = String(x.form.c_str());
     return d;
 }
 everward::simulation::ShipDrawing drawing_in(const Dictionary& d) {
-    everward::simulation::ShipDrawing x; x.name = String(d.get("name", "")).utf8().get_data(); x.size = d.get("size", 1.0);
+    everward::simulation::ShipDrawing x; x.name = String(d.get("name", "")).utf8().get_data(); x.size = d.get("size", 1.0); x.form = String(d.get("form", "line")).utf8().get_data();
     const Array body = d.get("body", Array()), outside = d.get("outside", Array());
     for (int i = 0; i < body.size(); ++i) x.body.push_back(String(body[i]).utf8().get_data());
     for (int i = 0; i < outside.size(); ++i) {
@@ -2738,8 +2752,9 @@ Array drawings_out(const std::vector<everward::simulation::ShipDrawing>& all) { 
 Array EverwardSim::get_drawing_parts() const {
     using namespace everward::simulation;
     Array a;
-    for (const auto& p : drawing_parts) {
-        Dictionary d; d["id"] = String(std::string(p.id).c_str());
+    for (int make = 1; make <= drawing_makes_most; ++make) for (const auto& first : drawing_parts) {
+        const auto& p = make == 1 ? first : *drawing_part(std::string(first.id) + static_cast<char>('0' + make));
+        Dictionary d; d["id"] = String(std::string(p.id).c_str()); d["base"] = String(std::string(first.id).c_str()); d["make"] = make;
         d["place"] = p.place == DrawingPlace::nose ? "nose" : p.place == DrawingPlace::stern ? "stern" : p.place == DrawingPlace::body ? "body" : "outside";
         d["long_m"] = p.long_m; d["collars"] = p.collars; d["iron_kg"] = p.iron_kg; d["heavy_kg"] = p.heavy_kg; d["gas_kg"] = p.gas_kg; d["stores_kg"] = p.stores_kg;
         d["power_w"] = p.power_w; d["heat_w"] = p.heat_w; d["shed_w"] = p.shed_w; d["sun_w"] = p.sun_w; d["thrust_n"] = p.thrust_n; d["jets_n"] = p.jets_n;
@@ -2747,6 +2762,47 @@ Array EverwardSim::get_drawing_parts() const {
     }
     return a;
 }
+// Where everything of a drawing is, at size 1, with the nose at -z and the middle of its length at 0. Each seat begins at the part's fore end.
+Dictionary EverwardSim::get_drawing_frame(const Dictionary& drawing) const {
+    using namespace everward::simulation;
+    Dictionary d; const auto x = drawing_in(drawing);
+    if (!drawing_refused(x).empty()) return d;
+    const auto f = drawing_frame(x);
+    const auto way = [](const DrawingWay& w) { return Vector3(-w[1], w[2], w[0]); };
+    const auto at = [&](const DrawingWay& w) { return way(w) - Vector3(0, 0, 0.5 * f.long_m); };
+    Array seats, beams;
+    for (std::size_t i = 0; i < f.seats.size(); ++i) {
+        const auto& s = f.seats[i]; const Vector3 up = way(s.up), back = way(s.back);
+        seats.push_back(Transform3D(Basis(up.cross(back), up, back), at(s.at) - back * 0.5 * drawing_part(x.body[i])->long_m));
+    }
+    for (const auto& b : f.beams) { Dictionary q; q["a"] = at(b.a); q["b"] = at(b.b); q["r"] = b.r; beams.push_back(q); }
+    d["seats"] = seats; d["beams"] = beams; d["long_m"] = f.long_m; d["beam_kg_m"] = drawing_beam_kg_m;
+    return d;
+}
+// Of each kind of part: the newest make the yard knows, how many it has built, and how many teach it the next. next is 0 when there is none.
+Dictionary EverwardSim::get_drawing_makes() const {
+    using namespace everward::simulation;
+    Dictionary all; const auto& y = core_.works().yard;
+    for (std::size_t i = 0; i < drawing_part_count; ++i) {
+        const int known = y.newest(static_cast<int>(i));
+        Dictionary d; d["known"] = known; d["built"] = y.practice[i]; d["next"] = known < drawing_makes_most ? drawing_practice[static_cast<std::size_t>(known - 1)] : 0.0; d["since"] = known > 1 ? y.practice[i] - drawing_practice[static_cast<std::size_t>(known - 2)] : 0.0;
+        all[String(std::string(drawing_parts[i].id).c_str())] = d;
+    }
+    return all;
+}
+// What it takes to rebuild a ship as this drawing, and what it would be called then.
+Dictionary EverwardSim::check_refit(int64_t which, const Dictionary& drawing) const {
+    using namespace everward::simulation;
+    Dictionary d; auto x = drawing_in(drawing); const auto& all = core_.works().yard.ships;
+    d["blocker"] = String::utf8(core_.refit_blocker(static_cast<int>(which), x).c_str());
+    if (which < 0 || which >= static_cast<int64_t>(all.size()) || !drawing_refused(x).empty()) return d;
+    const auto& s = all[static_cast<std::size_t>(which)]; x.name = s.drawing.name;
+    const auto b = berth_for(x, 0.0, s); const auto v = ship_next_version(s, x);
+    d["iron_kg"] = b.iron_kg; d["heavy_kg"] = b.heavy_kg; d["work_s"] = b.work_s; d["version"] = String((std::to_string(v[0]) + "." + std::to_string(v[1])).c_str());
+    return d;
+}
+bool EverwardSim::refit_ship(int64_t which, const Dictionary& drawing) { return core_.refit_ship(static_cast<int>(which), drawing_in(drawing)); }
+PackedStringArray EverwardSim::get_drawing_forms() const { PackedStringArray a; for (const auto f : everward::simulation::drawing_forms) a.push_back(String(std::string(f).c_str())); return a; }
 Array EverwardSim::get_drawing_starts() const { return drawings_out(everward::simulation::drawing_starts()); }
 Array EverwardSim::get_drawings() const { return drawings_out(core_.works().yard.drawings); }
 // What a drawing makes of the ship. refused: it is no drawing, and there are no numbers. blocker: why it cannot be kept.
@@ -2757,9 +2813,10 @@ Dictionary EverwardSim::check_drawing(const Dictionary& drawing, const String& w
     d["size_min"] = drawing_size_min; d["size_max"] = drawing_size_max; d["body_most"] = static_cast<int64_t>(drawing_body_most); d["radius_m"] = drawing_radius_m;
     if (!refused.empty()) return d;
     const auto n = drawing_numbers(x);
+    d["swarm_size"] = swarm_size_most; d["swarm_fits"] = swarm_fits(n);
     d["iron_kg"] = n.iron_kg; d["heavy_kg"] = n.heavy_kg; d["dry_kg"] = n.dry_kg; d["gas_kg"] = n.gas_kg; d["stores_kg"] = n.stores_kg; d["long_m"] = n.long_m; d["work_s"] = n.work_s;
     d["power_made_w"] = n.power_made_w; d["sun_w"] = n.sun_w; d["power_used_w"] = n.power_used_w; d["heat_w"] = n.heat_w; d["shed_w"] = n.shed_w;
-    d["thrust_n"] = n.thrust_n; d["middle_m"] = n.middle_m; d["aside_m"] = n.aside_m; d["speed_mps"] = n.speed_mps; d["push_mps2"] = n.push_mps2; d["about_s"] = n.about_s; d["legs"] = n.legs;
+    d["thrust_n"] = n.thrust_n; d["middle_m"] = n.middle_m; d["aside_m"] = n.aside_m; d["aside"] = Vector3(-n.to_port_m, n.to_top_m, 0.0); d["speed_mps"] = n.speed_mps; d["push_mps2"] = n.push_mps2; d["about_s"] = n.about_s; d["legs"] = n.legs;
     Array faults;
     for (const auto& f : drawing_faults(x)) { Dictionary q; q["id"] = String(f.id.c_str()); q["words"] = String::utf8(f.words.c_str()); q["part"] = f.part; faults.push_back(q); }
     d["faults"] = faults;
@@ -2773,9 +2830,55 @@ bool EverwardSim::call_off_ship() { return core_.call_off_ship(); }
 Dictionary EverwardSim::get_berth() const {
     Dictionary d; const auto& b = core_.works().yard.berth;
     if (!b) return d;
+    const auto place = everward::simulation::own_berth_place(b->drawing, everward::simulation::drawing_numbers(b->drawing)); d["side_m"] = place.side_m; d["up_m"] = place.up_m;
+    Array fresh; for (const bool x : everward::simulation::drawing_new_parts(b->drawing, b->was ? &b->was->drawing : nullptr)) fresh.push_back(x);
+    if (b->was) { const auto v = everward::simulation::ship_next_version(*b->was, b->drawing); d["version"] = String((std::to_string(v[0]) + "." + std::to_string(v[1])).c_str()); d["versions"] = static_cast<int>(b->was->past.size()); }
+    d["fresh"] = fresh; d["refit"] = b->was.has_value(); d["new_form"] = !b->was || b->was->drawing.form != b->drawing.form || b->was->drawing.size != b->drawing.size;
     d["drawing"] = drawing_out(b->drawing); d["share"] = b->share(); d["ready"] = b->ready(); d["fly_blocker"] = String::utf8(core_.own_ship_blocker(-1).c_str()); d["left_s"] = b->work_s - b->done_s;
     d["iron_kg"] = b->iron_kg; d["heavy_kg"] = b->heavy_kg; d["waits_for"] = String::utf8(core_.berth_waits_for().c_str());
     return d;
+}
+// The swarm of very small craft, wherever it is. Empty while there is none.
+Dictionary EverwardSim::get_swarm() const {
+    using namespace everward::simulation;
+    Dictionary d; const auto& b = core_.works().yard.swarm;
+    if (!b) return d;
+    d["drawing"] = drawing_out(b->drawing); d["count"] = b->count; d["share"] = b->share(); d["ready"] = b->ready(); d["left_s"] = b->work_s - b->done_s; d["stage"] = String::utf8(b->stage.c_str());
+    d["waits_for"] = String::utf8(core_.swarm_waits_for().c_str()); d["iron_kg"] = b->iron_kg; d["heavy_kg"] = b->heavy_kg;
+    d["gas"] = b->each.gas_kg > 0.0 ? b->gas_kg / b->each.gas_kg : 0.0; d["speed_mps"] = b->speed_mps(); d["long_m"] = b->each.long_m; d["eye_deg"] = b->eye_deg(); d["radar"] = b->radar();
+    d["tilt_deg"] = b->tilt_deg; d["age_s"] = b->age_s; d["back_s"] = b->left_s; d["back_all_s"] = swarm_up_s;
+    if (const auto& n = core_.new_worlds(); n.there()) {
+        const auto w = core_.new_facts(n.at); const auto& m = n.worlds[static_cast<std::size_t>(n.at)].chart;
+        d["reach_deg"] = swarm_reach_deg(*b, w); d["ship_tilt_deg"] = swarm_ship_tilt_deg; d["hazy"] = swarm_hazy(w); d["round_s"] = swarm_round_s(w); d["charted"] = m.share();
+        d["spare_mps"] = std::max(0.0, b->speed_mps() - swarm_keep_mps(w)); d["low_r"] = swarm_low_r; d["node"] = swarm_node;
+    }
+    return d;
+}
+String EverwardSim::get_swarm_blocker(const String& name) const { return String::utf8(core_.swarm_blocker(name.utf8().get_data()).c_str()); }
+bool EverwardSim::begin_swarm(const String& name, int64_t count) { return count > 0 && count < 1000 && core_.begin_swarm(name.utf8().get_data(), static_cast<int>(count)); }
+bool EverwardSim::melt_swarm() { return core_.melt_swarm(); }
+String EverwardSim::get_swarm_ring_blocker(double tilt_deg) const { return String::utf8(core_.swarm_ring_blocker(tilt_deg).c_str()); }
+bool EverwardSim::send_swarm(double tilt_deg) { return core_.send_swarm(tilt_deg); }
+bool EverwardSim::call_swarm() { return core_.call_swarm(); }
+// Where each of them is round the world, seen from outside: latitude, and the angle east of the sun's side.
+PackedVector2Array EverwardSim::get_swarm_spots() const {
+    using namespace everward::simulation;
+    PackedVector2Array out; const auto& b = core_.works().yard.swarm; const auto& n = core_.new_worlds();
+    if (!b || !b->away() || !n.there()) return out;
+    const auto w = core_.new_facts(n.at);
+    for (int k = 0; k < b->count; ++k) { const auto at = swarm_spot(*b, w, k, b->age_s); out.push_back(Vector2(at.lat, at.east)); }
+    return out;
+}
+// The map the swarms have drawn: 255 for a square that was seen, south first. Empty when nobody has begun it.
+PackedByteArray EverwardSim::get_chart(int64_t world) const {
+    using namespace everward::simulation;
+    PackedByteArray out; const auto& n = core_.new_worlds();
+    if (world < 0 || world >= n.found) return out;
+    const auto& m = n.worlds[static_cast<std::size_t>(world)].chart;
+    if (!m.any()) return out;
+    out.resize(chart_cells); auto* p = out.ptrw();
+    for (int c = 0; c < chart_cells; ++c) p[c] = m.has(c) ? 255 : 0;
+    return out;
 }
 // The player's own ships, out of their berth. centre_m: the middle of the ship's length, where it is drawn.
 Array EverwardSim::get_own_ships() const {
@@ -2790,6 +2893,9 @@ Array EverwardSim::get_own_ships() const {
         d["centre_m"] = three(c); d["position_m"] = three(at.position_m); d["velocity_mps"] = three(at.velocity_mps); d["rate_rps"] = three(at.rate_rps);
         d["gas_kg"] = at.gas_kg; d["tank_kg"] = s.numbers.gas_kg; d["long_m"] = s.numbers.long_m; d["wide_m"] = s.shape.wide_m; d["still"] = s.still() && !s.towed();
         d["far_m"] = own_apart_m(at.position_m, rock_centre_m); d["tow_left_s"] = s.towed() ? std::max(0.0, own_tow_time_s(all, i) - s.tow_s) : 0.0; d["towed"] = s.towed();
+        const auto version = [](int a, int c) { return String((std::to_string(a) + "." + std::to_string(c)).c_str()); };
+        Array past; for (const auto& c : s.past) { Dictionary q; q["drawing"] = drawing_out(c.drawing); q["version"] = version(c.major, c.minor); q["since_s"] = c.since_s; q["best_s"] = c.best_s; past.push_back(q); }
+        d["version"] = version(s.major, s.minor); d["since_s"] = s.since_s; d["past"] = past; d["moored"] = s.still() && core_.own_moored(i, own_moored_m);
         d["best_s"] = s.best_s; d["near_hoses"] = core_.own_near_hoses(i); d["blocker"] = String::utf8(core_.own_ship_blocker(static_cast<int>(i)).c_str());
         out.push_back(d);
     }
@@ -3257,6 +3363,7 @@ Dictionary EverwardSim::get_new_worlds() const {
     const auto text=[](const std::string& s) {return String::utf8(s.c_str());};
     d["looked"]=w.any(); d["found"]=w.found; d["most"]=static_cast<int64_t>(new_world_count); d["blocker"]=text(core_.sky_blocker());
     d["stage"]=text(w.stage); d["home"]=w.home(); d["there"]=w.there(); d["at"]=w.at; d["left_s"]=w.left_s; d["aboard"]=w.aboard; d["site"]=w.site; d["landed"]=w.landed(); d["known"]=w.known(); d["green"]=w.green(); d["forests"]=w.forests();
+    d["charted"]=static_cast<int64_t>(std::count_if(w.worlds.begin(),w.worlds.end(),[](const auto& q) {return q.chart.share()>=swarm_mapped;})); d["charted_at"]=swarm_mapped;
     d["lander"]=text(w.lander); d["fall_s"]=w.fall_s; d["fall_all_s"]=world_fall_s; d["fall_m"]=world_fall_m(w.fall_s); d["down"]=w.down();
     d["iron_kg"]=core_.world_iron_kg(); d["own_iron_kg"]=core_.iron_kg(); d["lander_iron_kg"]=new_lander_iron_kg; d["gas_kg"]=core_.inventory_kg(propellant_lot);
     if (!w.there() || w.site<0) return d;
@@ -3282,6 +3389,7 @@ Dictionary EverwardSim::get_new_world(int64_t i) const {
     d["orbit_au"]=f.orbit_au; d["light"]=f.light; d["year_s"]=f.year_s; d["year_from"]=f.year_from; d["radius_km"]=f.radius_km; d["hue"]=f.hue; d["tone"]=f.tone; d["has_air"]=f.air(); d["parent"]=f.parent;
     d["need_gas_kg"]=core_.new_gas_kg(static_cast<int>(i)); d["way_s"]=new_way_s(f); d["blocker"]=text(core_.new_blocker(static_cast<int>(i)));
     if (w.visits<1) return d;
+    d["charted"]=core_.new_worlds().worlds[static_cast<std::size_t>(i)].chart.share();
     d["day_s"]=f.day_s; d["tilt_deg"]=f.tilt_deg; d["gravity"]=f.gravity; d["air_bar"]=f.air_bar; d["carbon_bar"]=f.carbon_bar; d["mean_c"]=f.mean_c; d["sea"]=f.sea(); d["sea_share"]=f.sea_share;
     d["wind_mps"]=f.wind_mps; d["moons"]=f.moons; d["parent_deg"]=f.parent_deg; d["parent_up"]=f.parent_up; d["parent_way"]=f.parent_way; d["seed"]=static_cast<int64_t>(f.seed);
     Array sites;

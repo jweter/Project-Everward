@@ -27,6 +27,7 @@ func _draw() -> void:
 	super()
 	if v != null and v.busy() and v.choosing() and not v.bare and v.blink <= 0.0:
 		_places()
+		_swarm()
 
 func _danger() -> void:
 	pass
@@ -48,10 +49,60 @@ func place_at(k: int) -> Array:
 		return []
 	return [v.camera.unproject_position(p)*size/Vector2(v.view.size)]
 
+const STEP := 62.0
+func _list() -> Rect2:
+	return Rect2(26, size.y*0.5 - 130, 318, 260)
+
+## The swarm: how far its ring leans, how far it could, what is left in the tanks, and the map.
+func _swarm() -> void:
+	var s: Dictionary = v.swarm
+	if s.is_empty():
+		return
+	var font := get_theme_default_font()
+	var box := Rect2(size.x - 26 - 286, size.y*0.5 - 92, 286, 222)
+	draw_rect(box, Color(Look.BASALT, 0.80))
+	var at := box.position + Vector2(16, 27)
+	draw_string(font, at, "%d × %s" % [int(s["count"]), String(s["drawing"]["name"]).to_upper()], HORIZONTAL_ALIGNMENT_LEFT, 254, 17, Look.INK)
+	var wide := float(s["eye_deg"])*2.0
+	var state: String = {"aboard":"In the rack under the ship", "out":"Each sees a strip %.0f° wide" % wide, "back":"On their way back, %s" % v.DockWorks.span(float(s["back_s"]))}[s["stage"]]
+	draw_string(font, at + Vector2(0, 20), state, HORIZONTAL_ALIGNMENT_LEFT, 254, 13, Look.MUTED)
+	# A quarter of a circle: flat along the middle of the world, upright over its ends.
+	var mid := box.position + Vector2(20, 148)
+	var big := 84.0
+	var reach := deg_to_rad(maxf(0.0, float(s["reach_deg"]))) if s["stage"] == "aboard" else PI*0.5
+	draw_arc(mid, big, -PI*0.5, 0.0, 32, Color(Look.LINE, 0.9), 2.0, true)
+	if s["stage"] == "aboard" and reach > 0.0:
+		var least := maxf(0.0, 2.0*deg_to_rad(float(s["ship_tilt_deg"])) - reach)
+		draw_arc(mid, big, -reach, -least, 32, Color(Look.ICE, 0.75), 4.0, true)
+	for k in range(3):        # the three places, as far from the middle as they lie
+		var a := deg_to_rad(absf(float(v.world["sites"][k]["lat_deg"])))
+		var near := range(k).filter(func(j): return absf(absf(float(v.world["sites"][j]["lat_deg"])) - rad_to_deg(a)) < 9.0).size()
+		var p := mid + Vector2(cos(a), -sin(a))*(big + 12.0 + 11.0*near)
+		draw_string(font, p + Vector2(-4, 5), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Look.GREEN if float(v.world["sites"][k]["scanned"]) >= 1.0 else Look.MUTED)
+	if s["stage"] != "aboard":
+		var is_ := deg_to_rad(float(s["tilt_deg"]))
+		draw_line(mid, mid + Vector2(cos(is_), -sin(is_))*big, Look.ICE, 2.0, true)
+	var fine := String(s["ring_blocker"]) == ""
+	if s["stage"] != "back":
+		var a := deg_to_rad(v.ring)
+		var ink: Color = Look.AMBER if fine else Look.RED
+		draw_line(mid, mid + Vector2(cos(a), -sin(a))*(big + 3.0), ink, 2.0, true)
+		draw_string(font, box.position + Vector2(146, 84), "%.0f°" % v.ring, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, ink)
+		draw_string(font, box.position + Vector2(146, 102), "the ring leans", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Look.MUTED)
+	for q in [["Tanks", float(s["gas"]), Look.AMBER, 118.0], ["Map %.0f%%" % (100.0*float(s["charted"])), float(s["charted"]), Look.ICE, 142.0]]:
+		draw_string(font, box.position + Vector2(146, q[3] + 6.0), q[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Look.MUTED)
+		draw_rect(Rect2(box.position + Vector2(210, q[3] - 1.0), Vector2(60, 6)), Look.RAISED)
+		draw_rect(Rect2(box.position + Vector2(210, q[3] - 1.0), Vector2(60.0*clampf(q[1], 0.0, 1.0), 6)), q[2])
+	var words: String = v.guide.note()
+	if words == "" and not fine and s["stage"] != "back":
+		words = String(s["ring_blocker"]) + "."
+	if words != "":
+		draw_multiline_string(font, box.position + Vector2(16, 176), words, HORIZONTAL_ALIGNMENT_LEFT, 254, 13, 3, Look.AMBER)
+
 func _places() -> void:
 	var font := get_theme_default_font()
 	# Listed at the side too, so that one on the far side can be chosen as well.
-	var box := Rect2(26, size.y*0.5 - 118, 318, 236)
+	var box := _list()
 	draw_rect(box, Color(Look.BASALT, 0.80))
 	draw_string(font, box.position + Vector2(16, 27), New.called(v.world).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 290, 17, Look.INK)
 	draw_string(font, box.position + Vector2(16, 47), New.KINDS[v.world["kind"]][0], HORIZONTAL_ALIGNMENT_LEFT, 290, 13, Look.MUTED)
@@ -59,12 +110,15 @@ func _places() -> void:
 		var q: Dictionary = v.world["sites"][k]
 		var can: bool = String(q["blocker"]) == ""
 		var ink: Color = Look.AMBER if can else Look.MUTED
-		var row := box.position + Vector2(16, 78 + k*54)
+		var row := box.position + Vector2(16, 78 + k*STEP)
 		draw_circle(row + Vector2(10, -5), 12.0, Color(ink, 0.22))
 		draw_string(font, row + Vector2(5, 1), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 		draw_string(font, row + Vector2(34, 0), "%s, %.0f °C" % [New.FORMS[q["form"]], float(q["mean_c"])], HORIZONTAL_ALIGNMENT_LEFT, 262, 15, Look.INK)
 		var state := ("Your rover is there, and %.0f%% of it is green" % (100.0*float(q["green"])) if float(q["green"]) >= 0.005 else "Your rover is there, %d of %d notes" % [int(q["known"]), int(q["most"])]) if q["down"] else String(q["blocker"]) if not can else ("It is light there now" if q["light"] and float(q["light_in_s"]) <= 0.0 else "Light in %s" % v.DockWorks.span(float(q["light_in_s"])))
 		draw_string(font, row + Vector2(34, 19), state, HORIZONTAL_ALIGNMENT_LEFT, 262, 12, Look.MUTED)
+		var above := float(q.get("scanned", 0.0))
+		if above > 0.0:
+			draw_string(font, row + Vector2(34, 35), v.finds_short(k) if above >= 1.0 else "Seen from above: %.0f%%" % (100.0*above), HORIZONTAL_ALIGNMENT_LEFT, 262, 12, Look.ICE)
 		var at := place_at(k)
 		if at.is_empty():
 			continue
@@ -77,7 +131,7 @@ func _places() -> void:
 func place_hit(at: Vector2) -> int:
 	at -= global_position
 	for k in range(3):
-		if Rect2(26, size.y*0.5 - 118 + 54 + k*54, 318, 52).has_point(at):
+		if Rect2(26, _list().position.y + 54 + k*STEP, 318, STEP - 2).has_point(at):
 			return k
 		var p := place_at(k)
 		if not p.is_empty() and (p[0] as Vector2).distance_to(at) < 20.0:

@@ -1544,6 +1544,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         outside.push_back(std::move(p));
                     }
                     e.set("name", JsonValue(d.name)); e.set("size", JsonValue(d.size)); e.set("body", std::move(body)); e.set("outside", std::move(outside));
+                    if (d.form != "line") e.set("form", JsonValue(d.form));
                     return e;
                 };
                 if (!y.drawings.empty()) {
@@ -1551,23 +1552,46 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     for (const auto& d : y.drawings) all.push_back(drawing(d));
                     q.set("drawings", std::move(all));
                 }
+                const auto ship_of_own = [&drawing](const OwnShip& s) {
+                    JsonValue e = JsonValue::make_object();
+                    const auto list = [&e](const char* key, const auto& values) { JsonValue a = JsonValue::make_array(); for (const double v : values) a.push_back(JsonValue(v)); e.set(key, std::move(a)); };
+                    const auto version = [](JsonValue& to, int major, int minor, double since_s) { to.set("major", JsonValue(static_cast<double>(major))); to.set("minor", JsonValue(static_cast<double>(minor))); to.set("since_s", JsonValue(since_s)); };
+                    e.set("drawing", drawing(s.drawing)); list("position_m", s.at.position_m); list("velocity_mps", s.at.velocity_mps);
+                    list("attitude", s.at.attitude); list("rate_rps", s.at.rate_rps);
+                    e.set("gas_kg", JsonValue(s.at.gas_kg)); e.set("tow_s", JsonValue(s.tow_s)); e.set("best_s", JsonValue(s.best_s));
+                    version(e, s.major, s.minor, s.since_s);
+                    if (!s.past.empty()) {
+                        JsonValue past = JsonValue::make_array();
+                        for (const auto& c : s.past) { JsonValue k = JsonValue::make_object(); k.set("drawing", drawing(c.drawing)); k.set("best_s", JsonValue(c.best_s)); version(k, c.major, c.minor, c.since_s); past.push_back(std::move(k)); }
+                        e.set("past", std::move(past));
+                    }
+                    return e;
+                };
                 if (y.berth) {
                     JsonValue e = JsonValue::make_object();
                     e.set("drawing", drawing(y.berth->drawing)); e.set("done_s", JsonValue(y.berth->done_s));
+                    if (y.berth->was) e.set("was", ship_of_own(*y.berth->was));
                     q.set("berth", std::move(e));
                 }
+                if (y.swarm) {
+                    const auto& s = *y.swarm;
+                    JsonValue e = JsonValue::make_object();
+                    e.set("drawing", drawing(s.drawing)); e.set("count", JsonValue(static_cast<double>(s.count))); e.set("done_s", JsonValue(s.done_s)); e.set("gas_kg", JsonValue(s.gas_kg));
+                    e.set("stage", JsonValue(s.stage)); e.set("tilt_deg", JsonValue(s.tilt_deg)); e.set("age_s", JsonValue(s.age_s)); e.set("left_s", JsonValue(s.left_s));
+                    q.set("swarm", std::move(e));
+                }
+                if (y.lent_kg > 0.0) q.set("lent_kg", JsonValue(y.lent_kg));
                 if (!y.ships.empty()) {
                     JsonValue all = JsonValue::make_array();
-                    for (const auto& s : y.ships) {
-                        JsonValue e = JsonValue::make_object();
-                        const auto list = [&e](const char* key, const auto& values) { JsonValue a = JsonValue::make_array(); for (const double v : values) a.push_back(JsonValue(v)); e.set(key, std::move(a)); };
-                        e.set("drawing", drawing(s.drawing)); list("position_m", s.at.position_m); list("velocity_mps", s.at.velocity_mps);
-                        list("attitude", s.at.attitude); list("rate_rps", s.at.rate_rps);
-                        e.set("gas_kg", JsonValue(s.at.gas_kg)); e.set("tow_s", JsonValue(s.tow_s)); e.set("best_s", JsonValue(s.best_s));
-                        all.push_back(std::move(e));
-                    }
-                    q.set("ships", std::move(all)); q.set("tanked_kg", JsonValue(y.tanked_kg));
+                    for (const auto& s : y.ships) all.push_back(ship_of_own(s));
+                    q.set("ships", std::move(all));
                 }
+                if (std::any_of(y.practice.begin(), y.practice.end(), [](double p) { return p > 0.0; })) {
+                    JsonValue e = JsonValue::make_object();
+                    for (std::size_t i = 0; i < drawing_part_count; ++i) if (y.practice[i] > 0.0) e.set(std::string(drawing_parts[i].id), JsonValue(y.practice[i]));
+                    q.set("practice", std::move(e));
+                }
+                if (!y.ships.empty() || y.tanked_kg > 0.0) q.set("tanked_kg", JsonValue(y.tanked_kg));
                 c.set("yard", std::move(q));
             }
             if (const auto& n = w.center; n.level > 0) {
@@ -1684,6 +1708,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 }
                 x.set("sites", std::move(sites));
                 if (std::any_of(w.sites.begin(), w.sites.end(), [](const auto& q) { return q.scanned > 0.0; })) x.set("scanned", list(std::array<double, new_site_count>{w.sites[0].scanned, w.sites[1].scanned, w.sites[2].scanned}));
+                if (w.chart.any()) x.set("chart", JsonValue(chart_to_text(w.chart)));
                 all.push_back(std::move(x));
             }
             c.set("worlds", std::move(all));
@@ -2464,30 +2489,59 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         if (side == drawing_sides.end()) throw std::runtime_error("invalid ship drawing");
                         d.outside.push_back({whole(p.require("on")), whole(p.require("row")), static_cast<int>(side - drawing_sides.begin()), p.require("part").as_string()});
                     }
+                    if (const JsonValue* v = e.find("form")) d.form = v->as_string();
                     return d;
                 };
                 if (const JsonValue* all = q->find("drawings")) for (const auto& e : all->as_array()) y.drawings.push_back(drawing(e));
+                const auto ship_of_own = [&drawing](const JsonValue& e) {
+                    auto d = drawing(e.require("drawing"));
+                    if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship of one's own");
+                    const auto list = [&e](const char* key, auto& values) {
+                        const auto& a = e.require(key).as_array();
+                        if (a.size() != values.size()) throw std::runtime_error("invalid ship of one's own");
+                        for (std::size_t i = 0; i < values.size(); ++i) values[i] = a[i].as_double();
+                    };
+                    const auto version = [](const JsonValue& from, int& major, int& minor, double& since_s) {
+                        const double a = from.require("major").as_double(), b = from.require("minor").as_double();
+                        if (!(a >= 1.0 && a < 10000.0 && b >= 0.0 && b < 10000.0) || a != std::floor(a) || b != std::floor(b)) throw std::runtime_error("invalid ship version");
+                        major = static_cast<int>(a); minor = static_cast<int>(b); since_s = from.require("since_s").as_double();
+                    };
+                    FlightState at; list("position_m", at.position_m); list("velocity_mps", at.velocity_mps); list("attitude", at.attitude); list("rate_rps", at.rate_rps);
+                    at.gas_kg = e.require("gas_kg").as_double();
+                    auto s = own_ship(d, at); s.tow_s = e.require("tow_s").as_double(); s.best_s = e.require("best_s").as_double();
+                    if (e.find("major")) version(e, s.major, s.minor, s.since_s);
+                    if (const JsonValue* past = e.find("past")) for (const auto& k : past->as_array()) { ShipChapter c; c.drawing = drawing(k.require("drawing")); c.best_s = k.require("best_s").as_double(); version(k, c.major, c.minor, c.since_s); s.past.push_back(std::move(c)); }
+                    return s;
+                };
                 if (const JsonValue* e = q->find("berth")) {
                     auto d = drawing(e->require("drawing"));
                     if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship in the berth");   // it has no numbers
-                    y.berth = berth_for(d, e->require("done_s").as_double());
+                    std::optional<OwnShip> was;
+                    if (const JsonValue* w_ = e->find("was")) was = ship_of_own(*w_);
+                    y.berth = berth_for(d, e->require("done_s").as_double(), std::move(was));
                 }
                 if (const JsonValue* all = q->find("ships")) {
-                    for (const auto& e : all->as_array()) {
-                        auto d = drawing(e.require("drawing"));
-                        if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship of one's own");
-                        const auto list = [&e](const char* key, auto& values) {
-                            const auto& a = e.require(key).as_array();
-                            if (a.size() != values.size()) throw std::runtime_error("invalid ship of one's own");
-                            for (std::size_t i = 0; i < values.size(); ++i) values[i] = a[i].as_double();
-                        };
-                        FlightState at; list("position_m", at.position_m); list("velocity_mps", at.velocity_mps); list("attitude", at.attitude); list("rate_rps", at.rate_rps);
-                        at.gas_kg = e.require("gas_kg").as_double();
-                        auto s = own_ship(d, at); s.tow_s = e.require("tow_s").as_double(); s.best_s = e.require("best_s").as_double();
-                        y.ships.push_back(std::move(s));
-                    }
-                    y.tanked_kg = q->require("tanked_kg").as_double();
+                    for (const auto& e : all->as_array()) y.ships.push_back(ship_of_own(e));
                     if (y.ships.empty()) throw std::runtime_error("invalid shipyard");
+                    q->require("tanked_kg");
+                }
+                if (const JsonValue* v = q->find("tanked_kg")) y.tanked_kg = v->as_double();
+                if (const JsonValue* v = q->find("lent_kg")) y.lent_kg = v->as_double();
+                if (const JsonValue* e = q->find("swarm")) {
+                    auto d = drawing(e->require("drawing"));
+                    const double many = e->require("count").as_double();
+                    if (!swarm_refused(d).empty() || !(many >= 1.0 && many <= swarm_most) || many != std::floor(many)) throw std::runtime_error("invalid swarm");
+                    auto s = swarm_for(d, static_cast<int>(many));
+                    s.done_s = e->require("done_s").as_double(); s.gas_kg = e->require("gas_kg").as_double(); s.stage = e->require("stage").as_string();
+                    s.tilt_deg = e->require("tilt_deg").as_double(); s.age_s = e->require("age_s").as_double(); s.left_s = e->require("left_s").as_double();
+                    y.swarm = std::move(s);
+                }
+                if (const JsonValue* e = q->find("practice")) {
+                    for (std::size_t i = 0; i < drawing_part_count; ++i) if (const JsonValue* v = e->find(std::string(drawing_parts[i].id))) y.practice[i] = v->as_double();
+                } else {                                   // a game from before the yard kept count
+                    for (const auto& s : y.ships) y.practise(s.drawing, nullptr, 1.0);
+                    if (y.berth && y.berth->ready()) y.practise(y.berth->drawing, nullptr, 1.0);
+                    if (y.swarm && y.swarm->ready()) y.practise(y.swarm->drawing, nullptr, y.swarm->count);
                 }
                 if (y.plain()) throw std::runtime_error("invalid shipyard");
                 o.dock.holds = y.holds();
@@ -2618,6 +2672,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         if (v->find("sick")) { std::array<double, 3> a{}; from(*v, "sick", a); for (const double d : a) if (!(std::abs(d) < 1e12)) throw std::runtime_error("invalid growth"); g.sick_step = static_cast<std::int64_t>(a[0]); g.sick_kind = static_cast<int>(a[1]); g.sick_lost = static_cast<int>(a[2]); }
                     }
                 }
+                if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
                 if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
             }
         }
