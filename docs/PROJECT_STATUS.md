@@ -23,6 +23,8 @@ Floating Ring Mk I (docs/FLOATING_RING_MK1.md) lets the player build one thing t
 
 **Other stars (January 2):** docs/OTHER_STARS_MK1.md. A world is found in the light of a star, a sail is made, and the ship sleeps its way to another sun with worlds made by the same rules, and home again. Checked by an automatic playthrough only; nobody has played it by hand.
 
+**Second co-op step (January 2):** docs/BETTER_TOGETHER_MK1.md. Players see each other's probe, work faster side by side, help with each other's drill, share charge, trade between docks and study together. Tested with two processes on one machine, not on two laptops.
+
 **First co-op step (December 27):** docs/TEACH_AND_SEND_MK1.md. Two games on one home network, a probe each: players teach each other fabricator parts and send rock and metal. Tested with two processes on one machine; two real laptops and the Windows firewall are not tested yet.
 
 **Current acceptance:** G0 and G1 are implemented with bounded engine evidence; G2 is implemented for its described test paths; G3 is progressing but **not accepted in full**; G4 integrated presentation/art/player experience and G5 Unreal retirement remain open. `GODOT_VERIFIED` means a headless Godot test on the exact source commit with evidence, not a human playtest or full packaged-game proof. Do not substitute historic `UNREAL_VERIFIED` for these gates.

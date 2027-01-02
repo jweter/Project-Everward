@@ -2418,6 +2418,8 @@ func _refresh() -> void:
 				key_list.append(["R","read rock"])
 			if hand_drill!=null and not hand_drill.kind.is_empty():
 				key_list.push_front(["E","hold to lean on the "+HandDrill.WORDS[hand_drill.kind]])
+			elif hand_drill!=null and hand_drill.helping:
+				key_list.push_front(["E","blow the chips from %s's drill"%play_link.other_name()])
 			if terminal.recovery!=null and terminal.recovery.launch_ready():
 				key_list.push_front(["Space","launch"])
 			elif terminal.recovery!=null and terminal.recovery.rift_ready():

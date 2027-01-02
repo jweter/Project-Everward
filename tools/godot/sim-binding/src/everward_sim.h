@@ -405,6 +405,8 @@ public:
     bool receive_parcel(const String& id, const String& key, double kg);
     bool settle_parcel(const String& id, bool taken);
     bool tell_parcel(const String& id);
+    void set_company(bool near, double study_pace);
+    bool puff_hand();
     bool take_back_parcel(const String& id);
     String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
     bool start_fabricator_build(int64_t arm, const String& id, double x, double y, double z, double radius);

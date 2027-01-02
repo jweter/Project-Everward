@@ -8,10 +8,21 @@ const CrashSite := preload("res://earned_eye/crash_site.gd")
 const Achievements := preload("res://earned_eye/achievements.gd")
 const SaveLibrary := preload("res://earned_eye/save_library.gd")
 const WorkNow := preload("res://earned_eye/work_now.gd")
+const Look := preload("res://earned_eye/interface_theme.gd")
+const Companion := preload("res://earned_eye/companion.gd")
 const METAL := "metal:hull-alloy"
+const CHARGE := "charge"         # the three below are neighbour.hpp's
+const DOCK_IRON := "dock:iron"
+const DOCK_GAS := "dock:gas"
+const STUDY_PACE := 1.5
+const TAUGHT_PACE := 4.0
+const NEAR := {"ground": 30.0, "orbit": 150.0}   # metres: near enough to lend a hand
+const HERE_EVERY_S := 0.2
+const HERE_BUSY_S := 0.08        # while one of them drills beside the other
+const HERE_OLD_S := 3.0
 const GAME := "everward"
 ## Both games must speak the same version of this; raise it when a message changes.
-const PROTOCOL := 1
+const PROTOCOL := 2
 const TALK_PORT := 47310         # TCP, the first free one of PORTS
 const FIND_PORT := 47320         # UDP, the same way, so that two copies on one computer also work
 const PORTS := 4
@@ -62,9 +73,16 @@ var inbox := PackedByteArray()
 var outgoing := PackedByteArray()
 var clock := 0.0
 var quiet := 0.0
-var since := {"call": 0.0, "status": 0.0, "picture": 0.0, "settle": 0.0, "return": 0.0}
+var since := {"call": 0.0, "status": 0.0, "picture": 0.0, "settle": 0.0, "return": 0.0, "here": 0.0}
 var lost_for := 0.0
 var room_look := 0.0             # seconds since it last looked for room for what came back
+var here := {}                   # where their probe is, and what its drill does
+var here_age := 0.0
+var near := false
+var companion: Node3D
+var tag: Label                   # their name over the picture, where they stand
+var met := []                    # players this one has stood beside before
+var puffs := 0                   # of the other player, in the pass being drilled
 var strangers: Array[Dictionary] = []   # connected, but have not said who they are yet
 
 func mount(eye: Node) -> void:
@@ -83,11 +101,12 @@ func load_player() -> void:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(player_path)) if FileAccess.file_exists(player_path) else null
 	my_id = data["id"] if data is Dictionary and data.get("id") is String and is_id(data["id"]) else random_id()
 	my_name = clean(data.get("name")) if data is Dictionary else ""
+	met = data["met"].filter(func(i): return is_id(i)) if data is Dictionary and data.get("met") is Array else []
 
 func save_player() -> void:
 	var file := FileAccess.open(player_path, FileAccess.WRITE)
 	if file != null:
-		file.store_string(JSON.stringify({"id": my_id, "name": my_name}))
+		file.store_string(JSON.stringify({"id": my_id, "name": my_name, "met": met}))
 
 ## Lower-case letters, digits and dashes: the same rule the native core keeps.
 static func is_id(words: Variant) -> bool:
@@ -169,6 +188,8 @@ func hang_up() -> void:
 	inbox.clear()
 	outgoing.clear()
 	theirs = {}
+	here = {}
+	puffs = 0
 	their_picture = null
 	lessons.clear()
 	refusals.clear()
@@ -337,6 +358,7 @@ func _process(delta: float) -> void:
 	if host == null:
 		return
 	bring_back(delta)
+	keep_company(delta)
 	if state == "off":
 		return
 	clock += delta
@@ -478,6 +500,9 @@ func hear(m: Dictionary) -> void:
 		"parcel": hear_parcel(m)
 		"learned": lesson_answered(m)
 		"unpacked": parcel_answered(m)
+		"here": hear_here(m)
+		"puff": hear_puff()
+		"thanks": hear_thanks(m)
 
 # ------------------------------------------------------------------ what passes between them
 ## Only a game that is being played can learn, give or take.
@@ -494,7 +519,7 @@ func bring_back(delta: float) -> void:
 		return
 	for p in host.sim.get_neighbour()["outbox"]:
 		if p["refused"] and host.sim.settle_parcel(p["id"], false):
-			remember("The %.1f kg of %s is back." % [p["kg"], cargo_name(p["key"])])
+			remember("The %s is back." % cargo_words(p["key"], p["kg"]))
 
 func tell(delta: float) -> void:
 	if since["status"] >= STATUS_EVERY_S:
@@ -505,6 +530,9 @@ func tell(delta: float) -> void:
 		say_picture()
 	if not playing():
 		return
+	if since["here"] >= (HERE_BUSY_S if near and host.hand_drill != null and not host.hand_drill.kind.is_empty() else HERE_EVERY_S):
+		since["here"] = 0.0
+		say(my_place())
 	for what in lessons:
 		lessons[what]["wait"] -= delta
 		if lessons[what]["wait"] <= 0.0:
@@ -530,6 +558,9 @@ func my_status() -> Dictionary:
 	out["hours"] = float(sim.get_tick()) / 3.6e9
 	out["built"] = Achievements.count(host.achievement_show.best) if host.achievement_show != null else 0
 	out["knows"] = Array(sim.get_known_recipes())
+	var center := my_center()
+	out["center"] = int(center.get("level", 0))
+	out["steps"] = steps_of(center)
 	return out
 
 func hear_status(m: Dictionary) -> void:
@@ -538,7 +569,11 @@ func hear_status(m: Dictionary) -> void:
 	if m.get("knows") is Array:
 		knows = m["knows"].slice(0, 32).filter(func(k): return k is String)
 	theirs = {"playing": m.get("playing") is bool and m["playing"], "doing": clean(m.get("doing"), 60), "battery": share.call(m.get("battery")),
-		"hours": clampf(SaveLibrary.number(m.get("hours"), 0.0), 0.0, 1.0e6), "built": whole(m.get("built"), 0, 9999), "knows": knows}
+		"hours": clampf(SaveLibrary.number(m.get("hours"), 0.0), 0.0, 1.0e6), "built": whole(m.get("built"), 0, 9999), "knows": knows,
+		"center": whole(m.get("center"), 0, 50), "steps": {}}
+	if m.get("steps") is Dictionary:
+		for id in my_programs():
+			theirs["steps"][id] = whole(m["steps"].get(id), 0, 1000)
 	for what in lessons.keys():
 		if what in knows:
 			lessons.erase(what)
@@ -621,7 +656,12 @@ func celebrate(what: String, kicker: String, words: String) -> void:
 	host.achievement_show.waiting.append({"id": "lesson-" + what, "n": 1, "title": part_name(what), "line": words, "part": "", "what": "", "value": "", "was": "", "great": false, "kicker": kicker})
 
 static func cargo_name(key: String) -> String:
+	if key in [CHARGE, DOCK_IRON, DOCK_GAS]:
+		return {CHARGE: "battery charge", DOCK_IRON: "iron from the dock", DOCK_GAS: "gas from the dock"}[key]
 	return "hull metal" if key == METAL else "rock from " + CrashSite.rock_name(key.trim_prefix("bulk:"))
+
+static func cargo_words(key: String, much: float) -> String:
+	return "%.1f %s of %s" % [much, "kJ" if key == CHARGE else "kg", cargo_name(key)]
 
 func send(key: String, kg: float) -> String:
 	if state != "linked" or not playing():
@@ -632,7 +672,7 @@ func send(key: String, kg: float) -> String:
 	if not host.sim.send_parcel(random_id(), other["id"], key, kg):
 		return "It could not be sent"
 	since["settle"] = 0.5
-	remember("%.1f kg of %s is on its way to %s." % [kg, cargo_name(key), other_name()])
+	remember("%s is on its way to %s." % [cargo_words(key, kg), other_name()])
 	return ""
 
 func hear_parcel(m: Dictionary) -> void:
@@ -648,7 +688,7 @@ func hear_parcel(m: Dictionary) -> void:
 		if why.is_empty():
 			why = "There was no room for it"
 	elif host.sim.get_neighbour()["received_kg"] != had:
-		remember("%s sent you %.1f kg of %s." % [other_name(), kg, cargo_name(key)])
+		remember("%s sent you %s." % [other_name(), cargo_words(key, kg)])
 	say({"t": "unpacked", "id": id, "why": why})
 
 func parcel_answered(m: Dictionary) -> void:
@@ -659,7 +699,7 @@ func parcel_answered(m: Dictionary) -> void:
 		if p["id"] == m["id"] and not p["refused"]:
 			sending.erase(p["id"])
 			host.sim.settle_parcel(p["id"], why.is_empty())
-			remember("%s has the %.1f kg of %s." % [other_name(), p["kg"], cargo_name(p["key"])] if why.is_empty() else "The %.1f kg of %s came back. %s." % [p["kg"], cargo_name(p["key"]), why])
+			remember("%s has the %s." % [other_name(), cargo_words(p["key"], p["kg"])] if why.is_empty() else "The %s came back. %s." % [cargo_words(p["key"], p["kg"]), why])
 
 ## A parcel the other game never heard of, taken back by hand. Of any other, only that game
 ## knows whether it was unpacked, so it waits for the answer when both play again.
@@ -671,3 +711,215 @@ func take_back(id: String) -> bool:
 	var done: bool = host.sim.take_back_parcel(id)
 	remember("The parcel is back." if done else "There is no room for it yet. It comes back when there is.")
 	return done
+
+# ------------------------------------------------------------------ beside each other (docs/BETTER_TOGETHER_MK1.md)
+func my_center() -> Dictionary:
+	return host.free_flight.works.get("center", {}) if host.free_flight != null and not host.flying_free.is_empty() else {}
+
+func my_programs() -> Array:
+	return ["dig", "build", "freight", "stores", "study"]
+
+static func steps_of(center: Dictionary) -> Dictionary:
+	var out := {}
+	for p in center.get("programs", []):
+		out[p["id"]] = int(p["done"])
+	return out
+
+## "ground", "orbit:<which rock>", or "" where nobody can come along yet.
+func where() -> String:
+	if not playing() or host.at_living_world():
+		return ""
+	if not host.flying_free.is_empty():
+		return "" if host.free_flight.under_way() else "orbit:%d" % host.free_flight.place()
+	return "" if host.departing.get("flying", false) else "ground"
+
+static func numbers(v: Variant, count: int, most: float) -> Array:
+	if not v is Array or v.size() != count:
+		return []
+	for x in v:
+		if not (x is float or x is int) or not is_finite(float(x)) or absf(float(x)) > most:
+			return []
+	return v
+
+static func listed(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
+
+static func as_vector(a: Array) -> Vector3:
+	return Vector3(a[0], a[1], a[2])
+
+func my_place() -> Dictionary:
+	var out := {"t": "here", "place": where()}
+	if out["place"] == "":
+		return out
+	if out["place"] == "ground":
+		var p: PackedFloat64Array = host.sim.get_position()
+		var q: Quaternion = host.hull_turn().get_rotation_quaternion()
+		out["p"] = [p[1], p[2], -p[0]]
+		out["q"] = [q.x, q.y, q.z, q.w]
+	else:
+		var f: Dictionary = host.flying_free
+		var q: Quaternion = f["attitude"]
+		out["p"] = listed(f["position_m"])
+		out["q"] = [q.x, q.y, q.z, q.w]
+		if f.get("whole", false):
+			out["s"] = listed(f["stern_m"])
+	var h: Dictionary = host.sim.get_hand()
+	if h["fits"]:
+		out["hand"] = {"force": h["force"], "founder": h["founder"], "heat": h["heat"], "done": h["done"], "wait": h["puff_wait"], "bound": h["bound"], "clean": h["clean_hole"]}
+	return out
+
+func hear_here(m: Dictionary) -> void:
+	here_age = 0.0
+	var place: Variant = m.get("place")
+	var p := numbers(m.get("p"), 3, 1.0e6)
+	var q := numbers(m.get("q"), 4, 1.001)
+	here = {}
+	if not place is String or place != "ground" and not place.begins_with("orbit:") or p.is_empty() or q.is_empty():
+		return
+	var turn := Quaternion(q[0], q[1], q[2], q[3])
+	if turn.length() < 0.5:
+		return
+	here = {"place": place.left(16), "p": as_vector(p), "q": turn.normalized()}
+	var s := numbers(m.get("s"), 3, 1.0e6)
+	if not s.is_empty():
+		here["s"] = as_vector(s)
+	if m.get("hand") is Dictionary:
+		var hand := {"bound": m["hand"].get("bound") is bool and m["hand"]["bound"], "clean": m["hand"].get("clean") is bool and m["hand"]["clean"]}
+		for key in ["force", "founder", "heat", "done", "wait"]:
+			hand[key] = clampf(SaveLibrary.number(m["hand"].get(key), 0.0), 0.0, 10.0 if key == "wait" else 1.0)
+		here["hand"] = hand
+
+## Metres between the two probes, or -1 while they are not in the same place.
+func apart() -> float:
+	if state != "linked" or here.is_empty() or here_age > HERE_OLD_S or here["place"] != where():
+		return -1.0
+	if here["place"] == "ground":
+		var p: PackedFloat64Array = host.sim.get_position()
+		return Vector3(p[1], p[2], -p[0]).distance_to(here["p"])
+	return (host.flying_free["position_m"] as Vector3).distance_to(here["p"])
+
+func study_pace() -> float:
+	var center := my_center()
+	var what := String(center.get("study", ""))
+	if state != "linked" or what.is_empty() or int(theirs.get("center", 0)) < 1:
+		return 1.0
+	return TAUGHT_PACE if int(theirs["steps"].get(what, 0)) > int(steps_of(center).get(what, 0)) else STUDY_PACE
+
+func keep_company(delta: float) -> void:
+	here_age += delta
+	if not playing():
+		near = false
+		if companion != null:
+			companion.hide()
+			tag.hide()
+		return
+	var far := apart()
+	var was := near
+	near = far >= 0.0 and far <= float(NEAR[String(here["place"]).get_slice(":", 0)])
+	host.sim.set_company(near, study_pace())
+	if near and not was:
+		meet()
+	show_companion(far >= 0.0, delta)
+	show_tag(far)
+
+func meet() -> void:
+	remember("You and %s are side by side. Every arm job goes faster for both of you." % other_name())
+	if other["id"] in met:
+		return
+	met.append(other["id"])
+	met = met.slice(-32)
+	save_player()
+	if host.achievement_show != null:
+		host.achievement_show.waiting.append({"id": "met", "n": 1, "title": "Side by side", "line": "Two probes, one rock. Arm jobs take a third less time while you are near, and you can blow the chips from each other's drill.",
+			"part": "", "what": "", "value": "", "was": "", "great": false, "kicker": "YOU AND %s" % other_name().to_upper()})
+
+func show_companion(there: bool, delta: float) -> void:
+	if not there or host.wreck_model == null:
+		if companion != null:
+			companion.hide()
+		return
+	if companion == null:
+		companion = Companion.new()
+		host.add_child(companion)
+		tag = Look.text("", Look.SMALL, Look.ICE)
+		tag.add_theme_constant_override("outline_size", 6)
+		tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		host.markers.add_child(tag)
+	if here["place"] == "ground":
+		var ground: Callable = host.crash_ground.ground_y if host.crash_ground != null else Callable()
+		companion.follow("ground", Transform3D(Basis(here["q"]), here["p"]), null, Transform3D(host.hull_turn(), host.wreck_model.global_position), ground, delta)
+		return
+	var flight: Node3D = host.free_flight
+	if not flight.visible:
+		companion.hide()
+		return
+	var front: Transform3D = flight._placed(here["p"], here["q"])
+	var stern: Variant = null
+	if here.has("s"):
+		stern = Transform3D(front.basis, flight.origin + flight.axes*(here["s"] as Vector3))
+	var own: Transform3D = flight._placed(host.flying_free["position_m"], host.flying_free["attitude"])
+	companion.follow("orbit", front, stern, own, Callable(), delta)
+
+## The eye is coarse: the name is written over its picture, not into it.
+func show_tag(far: float) -> void:
+	if companion == null:
+		return
+	var at: Vector3 = companion.at.origin + Vector3.UP*1.6
+	var camera: Camera3D = host.camera
+	tag.text = "%s, %.0f m" % [other_name(), maxf(far, companion.at.origin.distance_to(host.wreck_model.global_position))]
+	tag.visible = companion.visible and host.eye_online and not host.terminal.menu.visible and not camera.is_position_behind(at)
+	if not tag.visible:
+		return
+	var area: Rect2 = host.markers.feed_rect()
+	var spot: Vector2 = camera.unproject_position(at)/Vector2(host.feed.size)
+	tag.reset_size()
+	tag.position = area.position + spot*area.size - Vector2(tag.size.x*0.5, tag.size.y)
+	tag.visible = area.has_point(tag.position + tag.size*0.5)
+
+## Their drill, while this player could help with it.
+func their_drill() -> Dictionary:
+	return here.get("hand", {}) if near else {}
+
+func puff() -> bool:
+	var drill := their_drill()
+	if drill.is_empty() or float(drill["wait"]) > 0.0:
+		return false
+	drill["wait"] = 1.0          # until their answer says how long
+	say({"t": "puff"})
+	flush()
+	return true
+
+func hear_puff() -> void:
+	if playing() and near and host.sim.puff_hand():
+		puffs += 1
+		if host.hand_drill != null:
+			host.hand_drill.tell("%s blew the hole clean. Press harder!" % other_name(), host.hand_drill.Look.ICE)
+		if host.interface_cues != null:
+			host.interface_cues.tap("clunk")
+
+## A pass is over in which the other player helped: both are told what it brought.
+func pass_done(kg: float) -> void:
+	if puffs > 0 and state == "linked":
+		say({"t": "thanks", "kg": kg})
+	puffs = 0
+
+func hear_thanks(m: Dictionary) -> void:
+	var kg := clampf(SaveLibrary.number(m.get("kg"), 0.0), 0.0, 100.0)
+	if host.hand_drill != null and playing():
+		host.hand_drill.tell("Good work! Together you brought up %.2f kg." % kg if kg > 0.0 else "Good work! The piece is free.", host.hand_drill.Look.GREEN)
+
+## What playing together gives just now, one line each.
+func bonuses() -> Array:
+	var out := []
+	var far := apart()
+	if near:
+		out.append("Side by side: every arm job takes a third less time, for both. When %s drills, press E to blow the chips away." % other_name())
+	elif far >= 0.0:
+		out.append("%s is %.0f m away. Within %.0f m you work faster and can help each other." % [other_name(), far, NEAR[String(here["place"]).get_slice(":", 0)]])
+	var pace: float = study_pace()
+	if pace >= TAUGHT_PACE:
+		out.append("%s has already worked this program out: you study it four times as fast." % other_name())
+	elif pace > 1.0:
+		out.append("Two control centers on it: your studies go one and a half times as fast.")
+	return out

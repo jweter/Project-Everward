@@ -21,6 +21,14 @@ inline constexpr double parcel_max_kg = 200.0;
 inline constexpr std::size_t parcel_most_waiting = 16;
 inline constexpr std::size_t parcel_ids_kept = 512;
 inline constexpr std::size_t neighbour_most_rocks = 64;
+// Better Together Mk I (docs/BETTER_TOGETHER_MK1.md). Beside each other, and studying together.
+inline constexpr char parcel_charge[] = "charge";          // battery charge; its "kilograms" are kilojoules
+inline constexpr char parcel_dock_iron[] = "dock:iron";    // out of the dock's stores, into the other's
+inline constexpr char parcel_dock_gas[] = "dock:gas";
+inline constexpr double charge_keep_kj = 5.0;              // what the giver always keeps
+inline constexpr double together_study_pace = 1.5;         // two control centers on the same questions
+inline constexpr double taught_study_pace = 4.0;           // the other one has already worked this step out
+inline bool parcel_dock(const std::string& key) { return key == parcel_dock_iron || key == parcel_dock_gas; }
 
 // Everything the fabricator makes that one player can teach another.
 inline constexpr std::array<const char*, 12> lesson_recipes{
@@ -53,8 +61,9 @@ struct Neighbour {
     std::map<std::string, double> received_kg{};
     std::vector<std::string> taken{};   // parcels already unpacked, oldest first
     std::vector<Parcel> outbox{};
+    double lent_s{};                    // study time that the other player saved this one
     [[nodiscard]] bool empty() const {
-        return taught.empty() && proofs.empty() && received_kg.empty() && taken.empty() && outbox.empty();
+        return taught.empty() && proofs.empty() && received_kg.empty() && taken.empty() && outbox.empty() && lent_s <= 0.0;
     }
     [[nodiscard]] bool knows(const std::string& rock, const std::string& proof) const {
         const auto it = proofs.find(rock);
