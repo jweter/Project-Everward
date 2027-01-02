@@ -44,6 +44,6 @@ Without a green shore a living sea settles at fewer swimmers, because iron sinks
 
 ## Later
 
-- Seas on worlds that were warmed first ([Warming Mk I](WARMING_MK1.md) melts their ice).
+- Done since: lakes on worlds that were warmed first ([Lakes Mk I](LAKES_MK1.md)).
 - Workers that tend, and harm by what does not belong.
 - Larger animals for a sea that has been alive for long. They are not those of the living world.

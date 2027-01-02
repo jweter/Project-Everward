@@ -86,14 +86,14 @@ inline const GrowPlace& grow_place(const NewPlace& p, std::size_t site) {
     using namespace world_detail;
     static std::mutex lock; static std::map<std::pair<std::string, std::size_t>, GrowPlace> known;
     const std::lock_guard<std::mutex> held(lock);
-    const auto key = std::pair{p.facts.address, site};
+    const auto key = std::pair{p.facts.address + (p.ground.lake ? "/lake" : ""), site};
     if (const auto it = known.find(key); it != known.end()) return it->second;
     GrowPlace out; const auto& g = p.ground;
     for (int j = -grow_half; j <= grow_half; ++j) for (int i = -grow_half; i <= grow_half; ++i) {
         const double x = grow_mid(i), z = grow_mid(j), h = new_height(g, x, z); const auto at = grow_index(i, j);
         double round = 0.0; for (int a = 0; a < 8; ++a) round += new_height(g, x + 45.0 * std::cos(a * pi / 4.0), z + 45.0 * std::sin(a * pi / 4.0)) / 8.0;
         const double steep = std::hypot(new_height(g, x + 7.0, z) - new_height(g, x - 7.0, z), new_height(g, x, z + 7.0) - new_height(g, x, z - 7.0)) / 14.0;
-        double wet = g.sea ? 0.30 + 0.62 * smooth(270.0, 20.0, new_coast_z(g, x) - z) : 0.42;   // water gathers low, and by the sea it always rains
+        double wet = g.lake ? 0.42 + 0.34 * smooth(14.0, 1.0, h) : g.sea ? 0.30 + 0.62 * smooth(270.0, 20.0, new_coast_z(g, x) - z) : 0.42;   // water gathers low, and by the sea it always rains
         wet += 0.30 * std::clamp((round - h) / 5.0, -1.0, 1.0) + 0.10 * noise(x / 90.0, z / 90.0, g.seed + 91);
         for (const auto& t : p.sights) if (t.kind == sight_spring) wet += 0.40 * smooth(95.0, 25.0, std::hypot(t.x - x, t.z - z));
         out.wet[at] = static_cast<float>(std::clamp(wet, 0.02, 1.0));

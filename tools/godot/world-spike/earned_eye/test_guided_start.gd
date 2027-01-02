@@ -237,6 +237,15 @@ func obey(module: String, said: String) -> String:
 				var pressed: String=r.action.text
 				r.action.pressed.emit()
 				return pressed
+		"choice":
+			# The first way is the short road; -- --other-ways takes the other one each time.
+			var road: String=t.crossroads.open
+			var pick: String=t.crossroads.ROADS[road]["ways"][1 if "--other-ways" in OS.get_cmdline_user_args() else 0]
+			t.crossroads.buttons[pick].pressed.emit()
+			if t.crossroads.way(road)!=pick or t.guidance_state()["module"]=="choice":
+				fail("choosing '%s' leads nowhere: %s"%[pick,t.guidance.text])
+			print("GUIDED took ",pick," at ",int(eye.sim.get_tick()/1000000)," s")
+			return "chose "+pick
 		"goal_research", "release_fixture", "arm_step":
 			return press_focused()
 		"power_step":

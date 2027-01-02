@@ -4,6 +4,8 @@
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/ship_drawing.hpp"
 
+#include <optional>
+
 namespace everward::simulation {
 using Way = std::array<double, 3>;
 inline constexpr std::size_t own_ships_most = 6;
@@ -65,6 +67,7 @@ struct OwnShip {
     int major{1}, minor{};                             // its version, and since when
     double since_s{-1.0};
     std::vector<ShipChapter> past;                     // the first it was comes first
+    std::optional<FlightState> from;                   // out at another world: its place in the hall it left (docs/GREAT_SHIPS_MK1.md)
     DrawingNumbers numbers;
     OwnShape shape;
     [[nodiscard]] bool towed() const { return tow_s >= 0.0; }
@@ -86,9 +89,11 @@ inline bool own_ship_valid(const OwnShip& s) {
         if (next_major < c.major || (next_major == c.major && next_minor <= c.minor)) return false;      // later versions come later
     }
     if (!drawing_refused(s.drawing).empty() || !drawing_faults(s.drawing).empty()) return false;
-    double n = 0.0;
-    for (const double x : s.at.attitude) { if (!std::isfinite(x)) return false; n += x * x; }
-    if (std::abs(n - 1.0) > 1e-6) return false;
+    for (const FlightState* at : {&s.at, s.from ? &*s.from : &s.at}) {
+        double n = 0.0;
+        for (const double x : at->attitude) { if (!std::isfinite(x)) return false; n += x * x; }
+        if (std::abs(n - 1.0) > 1e-6) return false;
+    }
     for (std::size_t i = 0; i < 3; ++i) if (!std::isfinite(s.at.position_m[i]) || std::abs(s.at.position_m[i]) > 1e5 || !std::isfinite(s.at.velocity_mps[i]) || std::abs(s.at.velocity_mps[i]) > 1e4 || !std::isfinite(s.at.rate_rps[i]) || std::abs(s.at.rate_rps[i]) > 100.0) return false;
     if (!std::isfinite(s.at.gas_kg) || s.at.gas_kg < 0.0 || s.at.gas_kg > s.numbers.gas_kg + 1e-9) return false;
     if (!std::isfinite(s.tow_s) || (s.tow_s < 0.0 && s.tow_s != -1.0)) return false;

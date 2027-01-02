@@ -142,6 +142,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("fly_own_ship", "which"), &EverwardSim::fly_own_ship);
     ClassDB::bind_method(D_METHOD("steer_own_ship", "push", "turn", "brake"), &EverwardSim::steer_own_ship);
     ClassDB::bind_method(D_METHOD("hold_own_ship"), &EverwardSim::hold_own_ship);
+    ClassDB::bind_method(D_METHOD("look_from_own_ship", "site", "way"), &EverwardSim::look_from_own_ship);
     ClassDB::bind_method(D_METHOD("let_go_own_ship"), &EverwardSim::let_go_own_ship);
     ClassDB::bind_method(D_METHOD("tow_own_ship", "which"), &EverwardSim::tow_own_ship);
     ClassDB::bind_method(D_METHOD("fill_own_ship"), &EverwardSim::fill_own_ship);
@@ -2971,7 +2972,8 @@ Array EverwardSim::get_own_ships() const {
         d["gas_kg"] = at.gas_kg; d["tank_kg"] = s.numbers.gas_kg; d["long_m"] = s.numbers.long_m; d["wide_m"] = s.shape.wide_m; d["still"] = s.still() && !s.towed();
         d["far_m"] = own_apart_m(at.position_m, rock_centre_m);
         const auto& great = core_.works().station.great;
-        if (const int g = great_signal(great, at.position_m, rock_centre_m); g >= 0) {
+        const bool along = core_.came_along(i); d["along"] = along; d["out"] = s.from.has_value();
+        if (const int g = along ? great.away : great_signal(great, at.position_m, rock_centre_m); g >= 0) {
             const auto berth = great_berth(static_cast<std::size_t>(g)); const auto& big = great.ships[static_cast<std::size_t>(g)];
             d["great"] = String::utf8(big.name.c_str()); d["great_m"] = std::max(0.0, great_gap(big, great_local(berth, at.position_m)).gap_m - s.shape.wide_m);
             const auto here = great_local(berth, at.position_m);
@@ -3002,7 +3004,8 @@ Dictionary EverwardSim::get_own_wheel() const {
     const auto& s = core_.works().yard.ships[w->which];
     const auto three = [](const Way& v) { return Vector3(v[0], v[1], v[2]); };
     d["which"] = static_cast<int64_t>(w->which); d["gate"] = w->gate; d["passed"] = w->passed; d["gates"] = trial_gates; d["trial_s"] = w->trial_s; d["last_s"] = w->last_s;
-    d["held"] = w->held; d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
+    d["held"] = w->held; d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = core_.out_there() ? out_far_m(core_.works().station.great, s.at.position_m) > great_signal_m : own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.out_there() ? core_.out_gas_spare_kg() : core_.own_gas_spare_kg();
+    d["out"] = core_.out_there(); d["look"] = w->look; d["look_s"] = look_time_s(s.drawing);
     PackedVector3Array at, way;
     for (int i = 0; i < trial_gates; ++i) { at.push_back(three(trial_gate_m(i))); way.push_back(three(trial_way(i))); }
     d["gate_m"] = at; d["gate_way"] = way; d["gate_r_m"] = trial_gate_r_m(s);
@@ -3012,6 +3015,7 @@ String EverwardSim::get_own_ship_blocker(int64_t which) const { return String::u
 bool EverwardSim::fly_own_ship(int64_t which) { return which >= -1 && which < 1000 && core_.fly_own_ship(static_cast<int>(which)); }
 bool EverwardSim::steer_own_ship(const Vector3& push, const Vector3& turn, bool brake) { return core_.steer_own_ship({{push.x, push.y, push.z}, {turn.x, turn.y, turn.z}, brake}); }
 bool EverwardSim::hold_own_ship() { return core_.hold_own_ship(); }
+bool EverwardSim::look_from_own_ship(int64_t site, const Vector3& way) { return core_.look_from_own_ship(static_cast<int>(std::clamp<int64_t>(site, -1, 1000)), {way.x, way.y, way.z}); }
 bool EverwardSim::let_go_own_ship() { return core_.let_go_own_ship(); }
 bool EverwardSim::tow_own_ship(int64_t which) { return which >= 0 && which < 1000 && core_.tow_own_ship(static_cast<int>(which)); }
 double EverwardSim::fill_own_ship() { return core_.fill_own_ship(); }
@@ -3642,12 +3646,14 @@ Dictionary EverwardSim::get_new_worlds() const {
     const auto text=[](const std::string& s) {return String::utf8(s.c_str());};
     d["looked"]=w.any(); d["found"]=w.found; d["most"]=static_cast<int64_t>(new_worlds_most(w.seed)); d["near_sun"]=core_.near_sun(); d["our_sun"]=core_.stars().home(); d["sun"]=sun_told(core_.stars(),core_.star_sky(),core_.stars().at); d["blocker"]=text(core_.sky_blocker());
     d["stage"]=text(w.stage); d["home"]=w.home(); d["there"]=w.there(); d["at"]=w.at; d["left_s"]=w.left_s; d["aboard"]=w.aboard; d["site"]=w.site; d["landed"]=core_.all_worlds(&NewWorlds::landed); d["known"]=core_.all_worlds(&NewWorlds::known); d["green"]=core_.all_worlds(&NewWorlds::green); d["forests"]=core_.all_worlds(&NewWorlds::forests); d["green_seas"]=core_.all_worlds(&NewWorlds::green_seas); d["living_seas"]=core_.all_worlds(&NewWorlds::living_seas); d["found_all"]=core_.all_worlds([](const NewWorlds& x) {return x.found;});
-    d["mills"]=core_.all_worlds(&NewWorlds::mills); d["thawed"]=core_.all_worlds(&NewWorlds::thawed); d["charted"]=core_.all_worlds(&NewWorlds::charted); d["charted_at"]=swarm_mapped;
+    d["mills"]=core_.all_worlds(&NewWorlds::mills); d["lakes"]=core_.all_worlds([](const NewWorlds& x) {return new_lakes(x);}); d["thawed"]=core_.all_worlds(&NewWorlds::thawed); d["charted"]=core_.all_worlds(&NewWorlds::charted); d["charted_at"]=swarm_mapped;
     d["lander"]=text(w.lander); d["fall_s"]=w.fall_s; d["fall_all_s"]=world_fall_s; d["fall_m"]=world_fall_m(w.fall_s); d["down"]=w.down();
     d["iron_kg"]=core_.world_iron_kg(); d["own_iron_kg"]=core_.iron_kg(); d["lander_iron_kg"]=new_lander_iron_kg; d["gas_kg"]=core_.inventory_kg(propellant_lot);
     if (const auto* big=core_.carrier()) {      // as the view of a hull reads it
         Dictionary e; Array built; for (const int k : big->built) built.push_back(k);
         e["name"]=text(big->name); e["form"]=big->form; e["built"]=built; e["orders"]=Array(); e["work"]=0.0; e["way_s"]=0.0; e["ships"]=core_.ships_in_halls(core_.works().station.great.away);
+        const auto berth=great_berth(static_cast<std::size_t>(core_.works().station.great.away)); const auto three=[](const Way& v) {return Vector3(v[0],v[1],v[2]);};
+        e["berth"]=Transform3D(Basis(three(berth.axes[0]),three(berth.axes[1]),three(berth.axes[2])),three(berth.at));
         d["carrier"]=e;
     }
     const auto& ours=core_.our_worlds(); Array woken; for (const auto& c:ours.colonies) woken.push_back(c.answered);
@@ -3730,7 +3736,7 @@ Dictionary EverwardSim::get_new_world(int64_t i) const {
     d["thaw"]=f.thaw;
     if (const auto was=new_world_facts(n.seed,static_cast<std::size_t>(i)); warm_world(was)) {
         Dictionary q; const auto& h=w.warm;
-        q["mills"]=w.mills(); q["full"]=warm_mills_full; q["most"]=warm_mills_most; q["rods"]=h.rods; q["freed"]=h.freed; q["thaw"]=h.thaw; q["open"]=h.open; q["cold_c"]=was.mean_c; q["cold_bar"]=was.air_bar; q["goal_c"]=warm_goal_c(was);
+        q["mills"]=w.mills(); q["full"]=warm_mills_full; q["most"]=warm_mills_most; q["rods"]=h.rods; q["freed"]=h.freed; q["thaw"]=h.thaw; q["open"]=h.open; q["cold_c"]=was.mean_c; q["risen"]=h.risen/double(warm_rise_min); q["cold_bar"]=was.air_bar; q["goal_c"]=warm_goal_c(was);
         d["warm"]=q;
     }
     Array sites;
@@ -3738,7 +3744,7 @@ Dictionary EverwardSim::get_new_world(int64_t i) const {
         Dictionary q; const auto& s=w.sites[k];
         q["form"]=String(new_form_ids[static_cast<std::size_t>(f.sites[k].form)]); q["lat_deg"]=f.sites[k].lat_deg; q["lon"]=f.sites[k].lon; q["mean_c"]=new_site_mean_c(f,k,core_.world_time_s());
         q["down"]=s.down; q["known"]=s.known(); q["most"]=new_notes_most; q["light"]=new_sun(f,k,core_.world_time_s()).up>0.0;
-        q["green"]=grow_sum(s.grow).green/double(grow_cells); q["scanned"]=s.scanned; {const auto& all=sea_place(new_place(n.seed,static_cast<std::size_t>(i),k),k); q["sea_green"]=all.squares>0 ? sea_sum(s.sea).green/double(all.squares) : 0.0;}
+        q["green"]=grow_sum(s.grow).green/double(grow_cells); q["scanned"]=s.scanned; {const auto& all=sea_place(new_place_at(n,static_cast<std::size_t>(i),k),k); q["sea_green"]=all.squares>0 ? sea_sum(s.sea).green/double(all.squares) : 0.0;}
         q["light_in_s"]=s.down ? 0.0 : new_light_in_s(f,k,core_.world_time_s());
         q["blocker"]=n.there() && n.at==i ? text(core_.new_site_blocker(static_cast<int>(k))) : String();
         sites.push_back(q);
@@ -3762,7 +3768,7 @@ Dictionary EverwardSim::get_new_ground_facts() const {
     Dictionary d; const auto& n=core_.new_worlds();
     if (!n.there() || n.site<0) return d;
     const auto& g=new_place_of(n).ground;
-    d["form"]=String(new_form_ids[static_cast<std::size_t>(g.form)]); d["sea"]=g.sea; d["dune_m"]=g.dune_m; d["dune_c"]=g.dune_c; d["dune_s"]=g.dune_s; d["crack"]=g.crack; d["seed"]=static_cast<int64_t>(g.seed);
+    d["form"]=String(new_form_ids[static_cast<std::size_t>(g.form)]); d["sea"]=g.sea; d["lake"]=g.lake; d["basin"]=g.drop!=0.0 && !new_house(n.seed,n.at,n.site); d["dune_m"]=g.dune_m; d["dune_c"]=g.dune_c; d["dune_s"]=g.dune_s; d["crack"]=g.crack; d["seed"]=static_cast<int64_t>(g.seed);
     return d;
 }
 PackedFloat32Array EverwardSim::get_new_sights() const {   // kind, x, y, z, turn, size, how wide its foot is
@@ -3802,7 +3808,7 @@ PackedFloat32Array EverwardSim::get_new_map(int64_t size, double cell, int64_t f
     out.resize(size*rows*4); float* p=out.ptrw();
     for (int64_t j=from;j<from+rows;++j) for (int64_t i=0;i<size;++i) {
         const double x=(static_cast<double>(i)+0.5-0.5*static_cast<double>(size))*cell,z=(static_cast<double>(j)+0.5-0.5*static_cast<double>(size))*cell;
-        *p++=static_cast<float>(new_height(g,x,z)); *p++=g.sea ? static_cast<float>(std::clamp(new_coast_z(g,x)-z,-4000.0,4000.0)) : 4000.0f;
+        *p++=static_cast<float>(new_height(g,x,z)); *p++=g.lake ? static_cast<float>(std::clamp(8.0*new_height(g,x,z),-4000.0,4000.0)) : g.sea ? static_cast<float>(std::clamp(new_coast_z(g,x)-z,-4000.0,4000.0)) : 4000.0f;
         *p++=g.crack>0.0 ? static_cast<float>(new_crack(g,x,z)) : 0.0f; *p++=1.0f;
     }
     return out;
@@ -3931,7 +3937,7 @@ Dictionary EverwardSim::get_mills() const {
     const auto* const house=new_house(n.seed,n.at,n.site); const auto& p=new_place_of(n); const int all=n.worlds[static_cast<std::size_t>(n.at)].mills(); double least=1e18; Vector2 best;
     for (int j=-21;j<=21;++j) for (int i=-21;i<=21;++i) {
         const double x=i*20.0+10.0,z=j*20.0+10.0,far=std::hypot(x-s->rover.x,z-s->rover.z);
-        if (far<least && warm_blocker(p,s->mills,all,x,z,house).empty()) {least=far; best=Vector2(x,z);}
+        if (far<least && warm_ground_blocker(p,s->mills,all,x,z,house).empty()) {least=far; best=Vector2(x,z);}
     }
     if (least<1e17) d["next"]=best;
     return d;
@@ -3943,8 +3949,8 @@ Dictionary EverwardSim::get_sea(int64_t world, int64_t site) const {
     using namespace everward::simulation;
     Dictionary d; const auto& n=core_.new_worlds();
     if (world<0 || world>=n.found || site<0 || site>=static_cast<int64_t>(new_site_count)) return d;
-    const auto k=static_cast<std::size_t>(site); const auto& g=n.worlds[static_cast<std::size_t>(world)].sites[k].sea; const auto sum=sea_sum(g); const auto& p=new_place(n.seed,static_cast<std::size_t>(world),k);
-    d["can"]=sea_world(p,k); d["samples"]=static_cast<int64_t>(g.samples.size()); d["samples_most"]=grow_samples; d["lifeless"]=g.lifeless(); d["sown"]=g.sown(); d["packs"]=g.packs; d["packs_most"]=grow_packs_most; d["step"]=g.step; d["minutes"]=g.sown() ? g.step-g.began : int64_t(0);
+    const auto k=static_cast<std::size_t>(site); const auto& g=n.worlds[static_cast<std::size_t>(world)].sites[k].sea; const auto sum=sea_sum(g); const auto& p=new_place_at(n,static_cast<std::size_t>(world),k);
+    d["can"]=sea_world(p,k) && new_lake_full(n,static_cast<std::size_t>(world)); d["lake"]=p.ground.lake; d["rising"]=p.ground.lake && !new_lake_full(n,static_cast<std::size_t>(world)); d["samples"]=static_cast<int64_t>(g.samples.size()); d["samples_most"]=grow_samples; d["lifeless"]=g.lifeless(); d["sown"]=g.sown(); d["packs"]=g.packs; d["packs_most"]=grow_packs_most; d["step"]=g.step; d["minutes"]=g.sown() ? g.step-g.began : int64_t(0);
     d["fed"]=sum.fed; d["green"]=sum.green; d["kelp"]=sum.kelp; d["reef"]=sum.reef; d["swimmers"]=sum.swimmers; d["rotten"]=sum.rotten; d["blooms"]=g.blooms; d["living"]=sum.swimmers>=sea_alive; d["living_at"]=sea_alive; d["squares"]=sea_place(p,k).squares;
     return d;
 }
@@ -3992,7 +3998,7 @@ PackedVector2Array EverwardSim::get_sea_next(int64_t seed) const {
     using namespace everward::simulation;
     PackedVector2Array out; const auto* s=core_.new_here();
     if (!s || seed<0 || seed>=sea_seeds || !s->sea.diver.made || !s->sea.lifeless() || s->sea.packs<1 || !core_.sea_seed_blocker(static_cast<int>(seed)).empty()) return out;
-    const auto& n=core_.new_worlds(); const auto& p=new_place_of(n); const auto k=static_cast<std::size_t>(n.site); const auto& d=s->sea.diver; const double t=core_.world_time_s();
+    const auto& n=core_.new_worlds(); const auto p=new_place_now(n); const auto k=static_cast<std::size_t>(n.site); const auto& d=s->sea.diver; const double t=core_.world_time_s();
     // Iron would take nearly anywhere, so it is asked for where there is little of it, in shallow water.
     const auto good=[&](double x,double z) {
         if (!sea_blocker(p,k,s->sea,static_cast<int>(seed),x,z,t).empty()) return false;

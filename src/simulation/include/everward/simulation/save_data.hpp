@@ -68,6 +68,7 @@
 // bump rather than silently folding into the v1 parser.
 
 #include "everward/simulation/generated_region.hpp"
+#include "everward/simulation/great_visit.hpp"
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/json_value.hpp"
 #include "everward/simulation/change_of_body.hpp"
@@ -1373,6 +1374,7 @@ inline JsonValue new_worlds_to_json(const NewWorlds& n) {
         if (const auto& h = w.warm; h.any()) {
             JsonValue v = JsonValue::make_object();
             v.set("step", int64_to_json(h.step)); v.set("air", list(std::array<double, 3>{h.rods, h.freed, h.thaw})); v.set("open", JsonValue(h.open));
+            if (h.risen > 0) v.set("risen", int64_to_json(h.risen));
             x.set("warm", std::move(v));
         }
         x.set("sites", std::move(sites));
@@ -1448,6 +1450,7 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
         if (const JsonValue* v = x.find("warm")) {
             std::array<double, 3> a{}; from(*v, "air", a);
             w.warm.step = whole(v->require("step"), 1, INT64_MAX / 1000); w.warm.rods = a[0]; w.warm.freed = a[1]; w.warm.thaw = a[2]; w.warm.open = v->require("open").as_bool();
+            if (const JsonValue* r = v->find("risen")) w.warm.risen = static_cast<int>(whole(*r, 1, warm_rise_min));
         }
         if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
         if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
@@ -1737,6 +1740,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                     list("attitude", s.at.attitude); list("rate_rps", s.at.rate_rps);
                     e.set("gas_kg", JsonValue(s.at.gas_kg)); e.set("tow_s", JsonValue(s.tow_s)); e.set("best_s", JsonValue(s.best_s));
                     version(e, s.major, s.minor, s.since_s);
+                    if (s.from) { list("from_m", s.from->position_m); list("from_attitude", s.from->attitude); }
                     if (!s.past.empty()) {
                         JsonValue past = JsonValue::make_array();
                         for (const auto& c : s.past) { JsonValue k = JsonValue::make_object(); k.set("drawing", drawing(c.drawing)); k.set("best_s", JsonValue(c.best_s)); version(k, c.major, c.minor, c.since_s); past.push_back(std::move(k)); }
@@ -2712,6 +2716,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                     at.gas_kg = e.require("gas_kg").as_double();
                     auto s = own_ship(d, at); s.tow_s = e.require("tow_s").as_double(); s.best_s = e.require("best_s").as_double();
                     if (e.find("major")) version(e, s.major, s.minor, s.since_s);
+                    if (e.find("from_m")) { s.from.emplace(); list("from_m", s.from->position_m); list("from_attitude", s.from->attitude); }
                     if (const JsonValue* past = e.find("past")) for (const auto& k : past->as_array()) { ShipChapter c; c.drawing = drawing(k.require("drawing")); c.best_s = k.require("best_s").as_double(); version(k, c.major, c.minor, c.since_s); s.past.push_back(std::move(c)); }
                     return s;
                 };
@@ -2883,6 +2888,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
         if (const JsonValue* c = e->find("new_worlds")) o.worlds = detail::new_worlds_from_json(*c);
         if (const JsonValue* c = e->find("stars")) o.stars = detail::star_way_from_json(*c);
         if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
+        if (!out_valid(o.works.station.great, o.works.yard.ships, o.worlds.there()) || (o.works.yard.berth && o.works.yard.berth->was && o.works.yard.berth->was->from)) throw std::runtime_error("invalid ship out at another world");
         if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3) || (o.voyage.at < 0 && o.works.yard.paid(yard_bot) && yard_touch(*o.ship).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }

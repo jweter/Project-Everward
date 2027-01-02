@@ -110,11 +110,32 @@ struct NewWorlds {
     [[nodiscard]] int charted() const { int n = 0; for (const auto& w : worlds) n += int(w.chart.share() >= swarm_mapped); return n; }
     [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
 };
-inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
+// Has meltwater gathered in the low ground of a place (docs/LAKES_MK1.md)? Never where somebody's house
+// stands, nor where something was brought to life down there before the water came: nothing is drowned.
+inline bool new_lake_here(const NewWorlds& n, std::size_t i, std::size_t k) {
+    const auto& w = n.worlds[i];
+    if (w.warm.risen < 1 || new_place(n.seed, i, k).ground.drop == 0.0 || new_house(n.seed, static_cast<int>(i), static_cast<int>(k))) return false;
+    const auto& g = w.sites[k].grow;
+    if (!g.any()) return true;
+    const auto& wet = new_place_wet(n.seed, i, k);
+    for (const auto& a : g.samples) if (!new_can_be(wet.ground, a[0], a[1])) return false;
+    if (g.sown()) { const auto& q = grow_place(wet, k); for (std::size_t c = 0; c < g.cells.size() && c < q.can.size(); ++c) if (q.can[c] == 3 && g.cells[c].any()) return false; }
+    return true;
+}
+// A diver waits until it has stopped rising. Where there always was a sea there is nothing to wait for.
+inline bool new_lake_full(const NewWorlds& n, std::size_t i) { return !n.worlds[i].warm.any() || n.worlds[i].warm.risen >= warm_rise_min; }
+// Worlds with a lake on them that has stopped rising.
+inline int new_lakes(const NewWorlds& n) {
+    int all = 0;
+    for (std::size_t i = 0; i < n.worlds.size(); ++i) if (n.worlds[i].warm.risen >= warm_rise_min) { bool any = false; for (std::size_t k = 0; k < new_site_count; ++k) any = any || (n.worlds[i].sites[k].down && new_lake_here(n, i, k)); all += int(any); }
+    return all;
+}
+inline const NewPlace& new_place_at(const NewWorlds& n, std::size_t i, std::size_t k) { return new_lake_here(n, i, k) ? new_place_wet(n.seed, i, k) : new_place(n.seed, i, k); }
+inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place_at(n, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
 
 // A place as it is now: on a world that was warmed its air, its warmth and its water are others than they were.
 inline NewPlace new_place_now(const NewWorlds& n, std::size_t i, std::size_t k) {
-    NewPlace p = new_place(n.seed, i, k);
+    NewPlace p = new_place_at(n, i, k);
     p.facts = warm_facts(std::move(p.facts), n.worlds[i].warm);
     return p;
 }
@@ -154,9 +175,9 @@ inline bool new_worlds_valid(const NewWorlds& n, double slower = 1.0) {
                 if (!std::isfinite(s.mills.at[a].x) || !std::isfinite(s.mills.at[a].z) || !warm_blocker(new_place(n.seed, i, k), before, static_cast<int>(a), s.mills.at[a].x, s.mills.at[a].z, new_house(n.seed, static_cast<int>(i), static_cast<int>(k))).empty()) return false;
             }
             if (s.grow.any() ? !growth_valid(new_place_now(n, i, k), k, s.grow) : s.grow.sown() || s.grow.packs != 0 || s.grow.step != 0) return false;
-            if (s.sea.any() ? !s.down || !sea_valid(new_place(n.seed, i, k), k, s.sea) : s.sea.diver.in || s.sea.sown() || !s.sea.samples.empty() || s.sea.packs != 0 || s.sea.step != 0) return false;
+            if (s.sea.any() ? !s.down || !sea_valid(new_place_at(n, i, k), k, s.sea) || !new_lake_full(n, i) : s.sea.diver.in || s.sea.sown() || !s.sea.samples.empty() || s.sea.packs != 0 || s.sea.step != 0) return false;
             if (!std::isfinite(r.x) || !std::isfinite(r.z) || !std::isfinite(r.yaw) || std::abs(r.yaw) > 7.0 || r.mps != 0.0) return false;
-            if (s.down) { if (!new_can_be(new_place(n.seed, i, k).ground, r.x, r.z)) return false; }
+            if (s.down) { if (!new_can_be(new_place_at(n, i, k).ground, r.x, r.z)) return false; }
             else { const WorldRover fresh; if (r.x != fresh.x || r.z != fresh.z || r.yaw != fresh.yaw || r.lamp) return false; }
         }
     }
@@ -298,9 +319,24 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     s.grow.samples.push_back({s.rover.x, s.rover.z});
     if (s.grow.lifeless()) s.grow.packs = grow_packs_most;
 }
-// What grows goes on growing wherever the player is, and mills go on milling.
-inline void new_worlds_grow_v1(NewWorlds& w, double t_s) {
-    if (!w.any()) return;
+// The water comes slowly, and a rover that stands in low ground drives up to the shore by itself. True when it did.
+inline bool new_rover_ashore(const NewPlace& p, WorldRover& r) {
+    const auto reach = new_reach(p.ground); const auto cell = [](double v) { return static_cast<int>(std::lround(v / new_reach_cell_m)); };
+    const int i = cell(r.x), j = cell(r.z);
+    if (std::abs(i) <= new_reach_half && std::abs(j) <= new_reach_half && reach.can[NewReach::at(i, j)]) return false;
+    double least = 1e18; const double x = r.x, z = r.z;
+    for (const auto& [a, b] : reach.cells) if (const double u = a * new_reach_cell_m, v = b * new_reach_cell_m, d = std::hypot(u - x, v - z); d < least && std::hypot(u, v) > 8.0) {
+        bool clear = true; for (const auto& t : p.sights) clear = clear && std::hypot(t.x - u, t.z - v) > new_sight_stem_m(t) + 1.5;
+        for (const auto& t : new_stones(p.ground, u - 3.0, v - 3.0, u + 3.0, v + 3.0)) clear = clear && (t.size < 0.45 || std::hypot(t.x - u, t.z - v) > 0.8 * t.size + 0.9);
+        if (clear) { least = d; r.x = u; r.z = v; }
+    }
+    r.mps = 0.0;
+    return least < 1e18;
+}
+// What grows goes on growing wherever the player is, and mills go on milling. True when the rover the player is with had to leave low ground.
+inline bool new_worlds_grow_v1(NewWorlds& w, double t_s) {
+    if (!w.any()) return false;
+    bool moved = false;
     const auto now = grow_step_at(t_s);
     for (std::size_t i = 0; i < w.worlds.size(); ++i) {
         auto& x = w.worlds[i];
@@ -317,8 +353,13 @@ inline void new_worlds_grow_v1(NewWorlds& w, double t_s) {
                 }
             }
         };
-        if (x.warm.any()) for (const auto& facts = new_place(w.seed, i, 0).facts; x.warm.step < now;) { warm_minute_v1(facts, x.mills(), x.warm); places(x.warm.step); }
+        if (x.warm.any()) for (const auto& facts = new_place(w.seed, i, 0).facts; x.warm.step < now;) { const int was = x.warm.risen; warm_minute_v1(facts, x.mills(), x.warm);
+            if (was == 0 && x.warm.risen == 1) for (std::size_t k = 0; k < new_site_count; ++k)
+                if (x.sites[k].down && new_lake_here(w, i, k) && new_rover_ashore(new_place_wet(w.seed, i, k), x.sites[k].rover)) moved = moved || (w.there() && w.at == static_cast<int>(i) && w.site == static_cast<int>(k));
+            places(x.warm.step);
+        }
         places(now);
     }
+    return moved;
 }
 }  // namespace everward::simulation

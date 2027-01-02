@@ -168,7 +168,8 @@ inline NewWeather new_weather(const NewWorldFacts& w, std::size_t site, double t
 
 // ---- Its ground.
 struct NewGround {
-    int kind{}, form{}; std::uint32_t seed{}; bool sea{};
+    int kind{}, form{}; std::uint32_t seed{}; bool sea{}, lake{};      // lake: its sea is meltwater in the low ground
+    double drop{};                       // how far above the 0 of its own ground it is measured, so that a lake's level is 0 too. 0: no low ground to hold one
     double roll{}, high{}, crater{}, dune{}, dune_m{}, dune_c{1.0}, dune_s{}, mesa{}, canyon{}, crack{}, level{};
 };
 namespace new_detail {
@@ -231,12 +232,12 @@ inline double new_height_raw(const NewGround& g, double x, double z) {
         if (g.kind == new_ice) h += g.crack * (2.6 * std::exp(-std::pow((a - 0.065) / 0.030, 2.0)) - 1.3 * std::exp(-std::pow(a / 0.022, 2.0)));
         else h -= 0.5 * g.crack * smooth(0.045, 0.008, a);
     }
-    if (g.sea) {
+    if (g.sea && !g.lake) {
         const double in = new_coast_z(g, x) - z;
         if (in < 0.0) h = std::max(-40.0, -0.060 * -in - 0.00013 * in * in) - 0.2 * smooth(0.0, 30.0, -in) + 0.8 * smooth(10.0, 90.0, -in) * lumps(x / 41.0, z / 41.0, 3, g.seed + 29);
         else h = 0.070 * std::min(in, 34.0) + 4.5 * smooth(24.0, 200.0, in) + 0.022 * std::max(0.0, in - 190.0) + smooth(18.0, 150.0, in) * std::max(h, 0.18 * h);
     }
-    return h;
+    return h + g.drop;
 }
 inline double new_height(const NewGround& g, double x, double z) {
     const double level = world_detail::smooth(26.0, 9.0, std::hypot(x, z));
@@ -294,21 +295,27 @@ struct NewReach {
     std::vector<double> high; std::vector<char> can; std::vector<std::pair<int, int>> cells;
     static std::size_t at(int i, int j) { return static_cast<std::size_t>((j + new_reach_half) * (2 * new_reach_half + 1) + i + new_reach_half); }
 };
-inline NewReach new_reach(const NewGround& g) {
-    constexpr int half = new_reach_half, wide = 2 * half + 1; constexpr double cell = new_reach_cell_m;
-    NewReach r; auto& high = r.high; auto& can = r.can; auto& next = r.cells; const auto at = NewReach::at;
-    high.resize(static_cast<std::size_t>(wide * wide)); can.assign(high.size(), 0);
-    for (int j = -half; j <= half; ++j) for (int i = -half; i <= half; ++i) high[at(i, j)] = new_height(g, i * cell, j * cell);
+// The same over heights that are known already; nothing lower than `least` can be driven on.
+inline void new_reach_from(NewReach& r, double least) {
+    constexpr int half = new_reach_half; constexpr double cell = new_reach_cell_m;
+    auto& high = r.high; auto& can = r.can; auto& next = r.cells; const auto at = NewReach::at;
+    can.assign(high.size(), 0); next.clear();
     next.push_back({0, 0}); can[at(0, 0)] = 1;
     for (std::size_t n = 0; n < next.size(); ++n) {
         const auto [i, j] = next[n];
         for (const auto& [a, b] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
             const int p = i + a, q = j + b;
             if (std::abs(p) > half || std::abs(q) > half || can[at(p, q)] || std::hypot(p * cell, q * cell) > new_roam_m - 20.0) continue;
-            if (std::abs(high[at(p, q)] - high[at(i, j)]) > 0.36 * cell || (g.sea && high[at(p, q)] < 0.5)) continue;
+            if (std::abs(high[at(p, q)] - high[at(i, j)]) > 0.36 * cell || high[at(p, q)] < least) continue;
             can[at(p, q)] = 1; next.push_back({p, q});
         }
     }
+}
+inline NewReach new_reach(const NewGround& g) {
+    constexpr int half = new_reach_half, wide = 2 * half + 1; constexpr double cell = new_reach_cell_m;
+    NewReach r; r.high.resize(static_cast<std::size_t>(wide * wide));
+    for (int j = -half; j <= half; ++j) for (int i = -half; i <= half; ++i) r.high[NewReach::at(i, j)] = new_height(g, i * cell, j * cell);
+    new_reach_from(r, g.sea ? 0.5 : -1e18);
     return r;
 }
 struct NewSight { int kind{}; double x{}, z{}, y{}, turn{}, size{}; };
@@ -351,6 +358,54 @@ inline double new_sight_stem_m(const NewSight& t) {
 }
 // Worked out once for each place: it takes a moment.
 struct NewPlace { NewWorldFacts facts; NewGround ground; std::array<NewSight, new_sight_count> sights; };
+// How high meltwater stands in the low ground of a cold, dry world, if it ever melts (docs/LAKES_MK1.md): as high
+// as it can while the lander and all there is to find stay dry and can still be driven to. The place is then
+// measured from there. Nothing of its shape changes, and where the low ground is too small nothing at all does.
+inline constexpr int new_lake_least = 40, new_lake_most = 620;            // squares of 20 m
+inline constexpr double new_lake_deep_m = 38.0;
+inline constexpr int new_lake_half = 23, new_lake_wide = 2 * new_lake_half + 1; inline constexpr double new_lake_cell_m = 20.0;
+// The largest of the waters, by squares deep enough for a diver. The others are ponds, and nothing is asked of them.
+inline std::vector<char> new_lake_largest(const std::vector<double>& deep, double least) {
+    std::vector<int> of(deep.size(), 0); std::vector<std::size_t> next; int ponds = 0, best = 0; std::size_t most = 0;
+    for (std::size_t from = 0; from < deep.size(); ++from) {
+        if (deep[from] < least || of[from]) continue;
+        next.assign(1, from); of[from] = ++ponds;
+        for (std::size_t n = 0; n < next.size(); ++n) {
+            const auto c = next[n]; const int i = static_cast<int>(c) % new_lake_wide, j = static_cast<int>(c) / new_lake_wide;
+            for (const auto& [a, b] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+                if (i + a < 0 || i + a >= new_lake_wide || j + b < 0 || j + b >= new_lake_wide) continue;
+                const auto q = static_cast<std::size_t>((j + b) * new_lake_wide + i + a);
+                if (deep[q] >= least && !of[q]) { of[q] = ponds; next.push_back(q); }
+            }
+        }
+        if (next.size() > most) { most = next.size(); best = ponds; }
+    }
+    std::vector<char> out(deep.size(), 0);
+    for (std::size_t c = 0; c < out.size(); ++c) out[c] = static_cast<char>(best > 0 && of[c] == best);
+    return out;
+}
+inline void new_lake_fit(NewPlace& p) {
+    if (p.facts.kind != new_rust) return;
+    auto& g = p.ground; auto reach = new_reach(g); const auto dry = reach.cells.size();
+    std::vector<double> squares;
+    for (int j = -new_lake_half; j <= new_lake_half; ++j) for (int i = -new_lake_half; i <= new_lake_half; ++i) squares.push_back(std::hypot(i, j) * new_lake_cell_m <= new_roam_m ? new_height(g, i * new_lake_cell_m, j * new_lake_cell_m) : 1e9);
+    double top = g.level - 2.5; for (const auto& t : p.sights) top = std::min(top, t.y - 0.8);
+    for (int n = 0; n < 40; ++n, top -= 1.0) {
+        int wet = 0; double deep = 0.0; std::vector<double> under;
+        for (const double h : squares) { under.push_back(top - h); if (top - h >= 1.6) { ++wet; deep = std::max(deep, top - h); } }
+        if (wet < new_lake_least) return;
+        if (wet > new_lake_most || deep > new_lake_deep_m) continue;
+        const auto one = new_lake_largest(under, 1.6); int lake = 0, a0 = new_lake_wide, a1 = 0, b0 = new_lake_wide, b1 = 0;
+        for (int c = 0; c < static_cast<int>(one.size()); ++c) if (one[static_cast<std::size_t>(c)]) { ++lake; a0 = std::min(a0, c % new_lake_wide); a1 = std::max(a1, c % new_lake_wide); b0 = std::min(b0, c / new_lake_wide); b1 = std::max(b1, c / new_lake_wide); }
+        if (lake < new_lake_least || std::max(a1 - a0, b1 - b0) < 10) continue;      // room for three samples far apart
+        new_reach_from(reach, top + 0.5);
+        bool all = reach.cells.size() * 5 > dry * 2;
+        for (const auto& t : p.sights) all = all && reach.can[NewReach::at(static_cast<int>(std::lround(t.x / new_reach_cell_m)), static_cast<int>(std::lround(t.z / new_reach_cell_m)))];
+        if (!all) continue;
+        g.drop = -top; g.level += g.drop; for (auto& t : p.sights) t.y += g.drop;
+        return;
+    }
+}
 inline const NewPlace& new_place(std::int64_t seed, std::size_t world, std::size_t site) {
     static std::mutex lock; static std::map<std::tuple<std::int64_t, std::size_t, std::size_t>, NewPlace> known;
     const std::lock_guard<std::mutex> held(lock);
@@ -358,7 +413,17 @@ inline const NewPlace& new_place(std::int64_t seed, std::size_t world, std::size
     if (it == known.end()) {
         const auto facts = new_world_facts(seed, world);
         it = known.emplace(std::tuple{seed, world, site}, NewPlace{facts, new_ground(facts, site), new_sights_make(facts, site)}).first;
+        new_lake_fit(it->second);
     }
+    return it->second;
+}
+// The same place with water in its low ground.
+inline const NewPlace& new_place_wet(std::int64_t seed, std::size_t world, std::size_t site) {
+    const auto& dry = new_place(seed, world, site);
+    static std::mutex lock; static std::map<std::tuple<std::int64_t, std::size_t, std::size_t>, NewPlace> known;
+    const std::lock_guard<std::mutex> held(lock);
+    auto it = known.find({seed, world, site});
+    if (it == known.end()) { it = known.emplace(std::tuple{seed, world, site}, dry).first; it->second.ground.sea = it->second.ground.lake = true; it->second.facts.opened = true; }
     return it->second;
 }
 }  // namespace everward::simulation

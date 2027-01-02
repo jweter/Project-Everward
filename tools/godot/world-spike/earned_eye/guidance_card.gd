@@ -46,10 +46,14 @@ func _init() -> void:
 	row.add_child(buttons)
 	buttons.add_child(button)
 	leave = Button.new()
-	leave.text = "Main path"
-	leave.tooltip_text = "This goal is optional research. Nothing you need to launch waits for it. Press to go back to the main path; you can return to it in Engineering."
-	leave.hide()
+	offer_leave(false, false)
 	buttons.add_child(leave)
+
+## Out of optional research, or back to the last crossroads.
+func offer_leave(optional: bool, crossroads: bool) -> void:
+	leave.visible = optional or crossroads
+	leave.text = "Main path" if optional or not crossroads else "Choose again"
+	leave.tooltip_text = "This goal is optional research. Nothing you need to launch waits for it. Press to go back to the main path; you can return to it in Engineering." if optional or not crossroads else "Go back to the two ways and take the other one. What you have begun is kept."
 
 ## On its own screen the card says everything. On the others it keeps to the step and
 ## what stands in the way, so that the screen itself has the room; the rest is one

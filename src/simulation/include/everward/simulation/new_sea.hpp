@@ -32,18 +32,25 @@ struct NewSea {
     [[nodiscard]] bool sown() const { return !cells.empty(); }
     [[nodiscard]] bool any() const { return diver.made; }
 };
-struct SeaPlace { std::array<float, grow_cells> deep{}; std::array<char, grow_cells> can{}; int squares{}; };   // can: 0 no water, 1 yes, 2 too shallow
+static_assert(grow_half == new_lake_half && grow_cell_m == new_lake_cell_m);
+struct SeaPlace { std::array<float, grow_cells> deep{}; std::array<char, grow_cells> can{}; int squares{}; bool lake{}; };   // can: 0 no water, 1 yes, 2 too shallow
 inline const SeaPlace& sea_place(const NewPlace& p, std::size_t site) {
     static std::mutex lock; static std::map<std::pair<std::string, std::size_t>, SeaPlace> known;
     const std::lock_guard<std::mutex> held(lock);
-    const auto key = std::pair{p.facts.address, site};
+    const auto key = std::pair{p.facts.address + (p.ground.lake ? "/lake" : ""), site};
     if (const auto it = known.find(key); it != known.end()) return it->second;
-    SeaPlace out;
+    SeaPlace out; out.lake = p.ground.lake;
     if (p.ground.sea) for (int j = -grow_half; j <= grow_half; ++j) for (int i = -grow_half; i <= grow_half; ++i) {
         const double x = grow_mid(i), z = grow_mid(j), d = -new_height(p.ground, x, z); const auto at = grow_index(i, j);
         out.deep[at] = static_cast<float>(d);
         out.can[at] = std::hypot(x, z) > new_roam_m || d <= 0.0 ? 0 : d < sea_shallow_m ? 2 : 1;
         out.squares += int(out.can[at] == 1);
+    }
+    if (out.lake) {        // only the one the diver goes into, not the ponds round it
+        std::vector<double> deep(static_cast<std::size_t>(grow_cells), -1.0);
+        for (std::size_t c = 0; c < deep.size(); ++c) if (out.can[c] == 1) deep[c] = sea_shallow_m;
+        const auto one = new_lake_largest(deep, sea_shallow_m); out.squares = 0;
+        for (std::size_t c = 0; c < one.size(); ++c) { if (out.can[c] == 1 && !one[c]) out.can[c] = 0; out.squares += int(one[c]); }
     }
     return known.emplace(key, out).first->second;
 }
@@ -53,8 +60,17 @@ inline bool sea_world(const NewPlace& p, std::size_t site) { return grow_world(p
 inline bool sea_can_be(const NewPlace& p, double x, double z) { return std::isfinite(x) && std::isfinite(z) && std::hypot(x, z) <= new_roam_m && new_height(p.ground, x, z) <= -sea_shallow_m; }
 inline double sea_height(const NewPlace& p, double x, double y, double z) { return std::clamp(y, std::min(-0.7, new_height(p.ground, x, z) + 0.7), -0.7); }
 // Into the water by the shortest way from the lander.
-inline SeaDiver sea_diver(const NewPlace& p) {
+inline SeaDiver sea_diver(const NewPlace& p, std::size_t site) {
     SeaDiver d;
+    if (p.ground.lake) {
+        const auto& q = sea_place(p, site); double least = 1e18;
+        for (int j = -grow_half; j <= grow_half; ++j) for (int i = -grow_half; i <= grow_half; ++i) {
+            const double x = grow_mid(i), z = grow_mid(j), r = std::hypot(x, z);
+            if (q.can[grow_index(i, j)] != 1 || q.deep[grow_index(i, j)] < 2.0F || r >= least || !sea_can_be(p, x, z)) continue;
+            least = r; d.made = true; d.x = x; d.z = z; d.y = sea_height(p, x, -1.6, z); d.yaw = std::remainder(std::atan2(-z, x), 2.0 * world_detail::pi);
+        }
+        return d;
+    }
     for (double r = 4.0; r < new_roam_m; r += 2.0) for (int i = 0; i < 48; ++i) {
         const double a = i * world_detail::pi / 24.0, x = r * std::cos(a), z = -r * std::sin(a);
         if (new_height(p.ground, x, z) <= -3.0 && sea_can_be(p, x, z)) { d.made = true; d.x = x; d.z = z; d.y = sea_height(p, x, -1.6, z); d.yaw = std::remainder(a, 2.0 * world_detail::pi); return d; }
@@ -89,6 +105,19 @@ inline bool sea_sample_due(const NewPlace& p, std::size_t site, const NewSea& s)
 // Rain carries down what a living shore lets go of: 0 to 1, by how green the land is that lies behind this water.
 inline double sea_runoff(const NewGrowth& land, const SeaPlace& p, int i, int j) {
     if (!land.sown()) return 0.0;
+    if (p.lake) {      // it has land on every side
+        double most = 0.0;
+        for (const auto& [a, b] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) for (int off = 1; off <= 7; ++off) {
+            const int x = i + a * off, z = j + b * off;
+            if (std::abs(x) > grow_half || std::abs(z) > grow_half) break;
+            if (p.can[grow_index(x, z)] == 1) continue;
+            double green = 0.0;
+            for (int n = 0; n < 5; ++n) if (const int u = x + a * n, v = z + b * n; std::abs(u) <= grow_half && std::abs(v) <= grow_half) green += land.cells[grow_index(u, v)].cover() / 5.0;
+            most = std::max(most, green * (1.0 - (off - 1) / 7.0));
+            break;
+        }
+        return most;
+    }
     for (int off = 1; off <= 7; ++off) {
         if (j - off < -grow_half) return 0.0;
         if (p.can[grow_index(i, j - off)] == 1) continue;

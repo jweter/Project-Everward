@@ -108,6 +108,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_hand_drill.gd
           timeout 600 "$godot" --headless --path "$test_project" --script res://earned_eye/test_hunches.gd
+          timeout 600 "$godot" --headless --path "$test_project" --script res://earned_eye/test_crossroads.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_short_road.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_onboard_look.gd
@@ -453,7 +454,7 @@ jobs:
       - name: Verify new worlds, growing life and other stars in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
-          for test in new_worlds growing seas stars warming lost_colonies other_peoples; do
+          for test in new_worlds growing seas stars warming lakes lost_colonies other_peoples; do
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
 

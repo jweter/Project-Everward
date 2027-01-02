@@ -71,7 +71,7 @@ func calls() -> Array:
 	if g.is_empty() or not g["can"] or g["living"] or String(g["knows"][0]) != "":
 		return []
 	if not g["sown"]:
-		return ["There is a whole sea in front of you, and as far as anyone knows it is empty. The lander has a small diver on board.", "press X to go into the water"]
+		return ["The low ground holds a whole lake now, and as far as anyone knows nothing lives in it. The lander has a small diver on board." if g.get("lake", false) else "There is a whole sea in front of you, and as far as anyone knows it is empty. The lander has a small diver on board.", "press X to go into the water"]
 	return [] if patches(4) >= MOST[4] else ["Your sea is not finished. The diver waits where you left it.", "press X to go into the water"]
 
 func open_now() -> Array:

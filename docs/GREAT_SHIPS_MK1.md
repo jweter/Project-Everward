@@ -30,6 +30,8 @@ Once the arms of a hall have held one of your ships, the great ship can take you
 - There is a lander for the probe and one for each ship in the halls, as long as there is iron, and a place without a rover. Each costs 180 kg, as before.
 - The player looks out from a mast on its hull, on the way and in orbit. Half the way it gains speed; then the whole ship turns round, and brakes.
 - While it is away, its gardens, foundries and guards help nobody at home. That comes back with it.
+- **Out of the halls.** From the window in orbit, E flies one of your ships out, or a click on it does. Hold its nose within 5° of a place on the world for 24 seconds, 12 with a dish, and you know what stands there and whether anything of yours would grow, before a lander goes down. The great ship must not stand in between, so fly round it. A swarm shows more: it also draws the map.
+- Gas comes from the probe's own tank there. L in a hall brings you back to the window. Let go outside, or out of gas, or beyond 3000 m, and a tug of the great ship brings your ship into the hall it left. So it is never lost, and the great ship waits for it. A save in the middle of a flight does the same.
 - It goes only to worlds of our own sun. Other suns need the [star sail](OTHER_STARS_MK1.md).
 
 ## What decides
@@ -75,7 +77,7 @@ The heart gives 4 of power and sheds 3 of heat. The order matters too: early fou
 
 ## Next slices (proposed)
 
-1. Fly the ships from its halls at the other world too, and let them carry something down.
+1. Let the ships from its halls carry something down to the other world, and back up.
 2. To other suns, pushed by light. Then the sail and the beams decide, not the engines.
 3. The next classes, Leviathan to Titan. Each is a frame of its own whose sections are as large as this ship. New obstacles come with the size: self-gravity, heat that cannot get out, and a mind that is spread over light-seconds.
 4. More forms from the "Titan Evolution" sheet: water spheres in a frame, arcs, and nested rings round a core.

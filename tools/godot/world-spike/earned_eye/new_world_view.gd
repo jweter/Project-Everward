@@ -12,6 +12,7 @@ const NewTide := preload("res://earned_eye/new_sea_guide.gd")
 const Colony := preload("res://earned_eye/lost_colony_words.gd")
 const Kin := preload("res://earned_eye/other_people_words.gd")
 const NewWarm := preload("res://earned_eye/new_warm_guide.gd")
+const Flight := preload("res://earned_eye/new_world_flight.gd")
 const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2, KEY_4:3, KEY_5:4, KEY_KP_4:3, KEY_KP_5:4}   # a place from above, a seed on the ground
 
 var world: Dictionary = {}             # get_new_world of the one it is about
@@ -22,6 +23,7 @@ var page_of := ""
 var grow := NewGrow.new(self)          # words for what the player sows (docs/GROWING_MK1.md)
 var tide := NewTide.new(self)          # and for what goes into the water (docs/SEAS_MK1.md)
 var heat := NewWarm.new(self)          # and for mills on a cold world (docs/WARMING_MK1.md)
+var flight := Flight.new(self)         # your own ships, out of the halls of the great ship (docs/GREAT_SHIPS_MK1.md)
 var _sea := PackedByteArray()
 var _sea_of := ""
 var swarm: Dictionary = {}             # get_swarm (docs/SWARM_MK1.md)
@@ -43,8 +45,14 @@ func mount(eye: Node) -> void:
 func able() -> bool:
 	return host.sim != null and host.sim.has_method("get_new_worlds") and host.ready_for_boot
 
+func let_go() -> void:
+	super()
+	if flight != null:
+		flight.let_go()
+
 func reset() -> void:
 	super()
+	flight.reset()
 	where = ""
 	page_of = ""
 	world = {}
@@ -71,6 +79,7 @@ func read_native() -> void:
 			info["seas"] = host.sim.get_sea_here()
 			info["mills_here"] = host.sim.get_mills() if host.sim.has_method("get_mills") else {}
 	_read_swarm()
+	flight.read()
 
 ## Is the player's eye in the diver, under water?
 func diving() -> bool:
@@ -208,12 +217,13 @@ func on_ground() -> bool:
 
 ## In orbit, with no lander under way and nobody below.
 func choosing() -> bool:
-	return busy() and info["there"] and int(info["site"]) < 0
+	return busy() and info["there"] and int(info["site"]) < 0 and not flight.on()
 
 func called() -> String:
 	return NewNotes.called(world)
 
 func _tell_native() -> void:
+	flight.steer()
 	var go := Vector2.ZERO
 	var rise := 0.0
 	var ground := on_ground()
@@ -227,6 +237,8 @@ func _tell_native() -> void:
 func key(code: int, pressed: bool) -> bool:
 	if notes.visible:
 		return true
+	if flight.on() and not bare and not fast and not code in [KEY_M, KEY_O, KEY_F11, KEY_ESCAPE, KEY_P]:
+		return flight.key(code, pressed)
 	if code in RISE and diving() and not bare:
 		if pressed and fast:
 			stop_fast("Back to normal time.")
@@ -270,6 +282,9 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_F:
 			if choosing():
 				send_swarm()
+		KEY_E:
+			if choosing():
+				flight.next_one()
 		KEY_R:
 			if choosing():
 				call_swarm()
@@ -320,7 +335,14 @@ func choose(k: int) -> void:
 		said = String(world["sites"][k]["blocker"]) + "."
 
 func mouse(event: InputEvent, began_here: bool) -> void:
+	if flight.on() and not bare:
+		flight.mouse(event, began_here)
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and began_here and choosing() and not bare:
+		var craft: int = flight.hit(over, event.position)
+		if craft >= 0:
+			flight.take(craft)
+			return
 		var k: int = over.place_hit(event.position)
 		if k >= 0:
 			choose(k)
@@ -361,6 +383,7 @@ func _read_sky() -> void:
 	sky["site"] = maxi(0, int(info["site"]))
 
 func _scene(delta: float) -> void:
+	passed_s = delta
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
 	if here != where:
 		_drop(land)
@@ -400,6 +423,7 @@ func _space() -> void:
 	globe.show_world(sky, camera, left, fall, gaze if not falling() else gaze*0.4, maxi(0, int(info["site"])), float(sky.get("t_s", 0.0)))
 	globe.show_ship(info.get("carrier", {}), sky, float(info["left_s"])/float(world["way_s"]) if under_way() else -1.0, not falling(), float(sky.get("t_s", 0.0)))
 	camera.fov = 40.0
+	flight.show(passed_s)
 	globe.ring.show_swarm(swarm, ring, choosing() and not bare, camera)
 	lamp.light_energy = 0.0
 
@@ -437,6 +461,8 @@ func _ground(delta: float) -> void:
 		bob += float(info["rover_mps"])*delta
 		camera.position = Vector3(at.x, maxf(at.y, -0.35) + EYE_M + 0.012*sin(bob*5.0), at.z)
 		var lean := Basis(Vector3(ahead.x, 0, ahead.y), atan2(h[2] - h[3], 1.2))*Basis(Vector3(side.x, 0, side.y), atan2(h[0] - h[1], 1.6))
+		# The mast takes out most of the slope, or the horizon, and any water, stands on its side.
+		lean = Basis(Quaternion.IDENTITY.slerp(lean.get_rotation_quaternion(), 0.35))
 		camera.basis = lean*Basis.from_euler(Vector3(gaze.y, yaw - PI*0.5 + gaze.x, 0.0))
 		fov = lerpf(fov, 22.0 if zoomed else 64.0, 1.0 - exp(-delta*9.0))
 	camera.fov = fov
@@ -452,6 +478,7 @@ func _ground(delta: float) -> void:
 		land.house.follow(info["kin"], on_ground() and loud() and not bare, delta)
 		lamp.light_energy += 7.0*land.house.flash*(1.0 if info["kin"]["way"] == "light" or int(info["kin"]["greeted"]) == 0 else 0.0)
 
+var passed_s := 0.0          # since the last picture
 var drift := 0.0
 var last_yaw := 0.0
 
@@ -469,7 +496,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world) + Kin.entries(info)
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world, info.get("seas", {}).get("lake", false)) + Kin.entries(info)
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:
@@ -524,6 +551,8 @@ func phase() -> String:
 		parts = ["ROVER", called().to_upper(), "%.0f °C" % float(sky.get("air_c", 0.0)), "LOOKING " + heading(), "%d OF %d NOTES" % [int(info["site_known"]), int(info["site_most"])]]
 	else:
 		parts = ["HIGH ORBIT", called().to_upper()]
+	if flight.on():
+		return " // ".join(["FLYING " + flight.named().to_upper()] + parts)
 	if info.has("carrier") and not over_land():
 		parts.push_front("ABOARD " + String(info["carrier"]["name"]).to_upper())
 	if rate > 1.7:
@@ -534,6 +563,8 @@ func key_list() -> Array:
 	if fast:
 		return [["Any key", "stop"]]
 	var keys := []
+	if flight.on():
+		return flight.keys()
 	if diving():
 		if info["seas"]["lifeless"]:
 			keys.append(["1 - 5", "let go"])
@@ -559,6 +590,8 @@ func key_list() -> Array:
 	else:
 		if choosing():
 			keys.append(["1 2 3", "choose a place"])
+			if flight.ready_one() >= 0:
+				keys.append(["E", "fly %s out" % flight.called(flight.ready_one())])
 			if not swarm.is_empty() and swarm["stage"] != "back":
 				keys.append_array([["A D", "lean the ring"], ["F", "let the swarm go" if swarm["stage"] == "aboard" else "fly that ring"]])
 			if not swarm.is_empty() and swarm["stage"] == "out":

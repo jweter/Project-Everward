@@ -15,7 +15,7 @@ Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 co
 | Dimension | Score | Sure? | Why |
 | --- | --- | --- | --- |
 | Being this machine | 4 | medium | Senses are earned one by one. Jeremy: "each win is a felt upgrade". |
-| Choices that matter | 2 | medium | Engineering is free to roam, but the card never offers a choice. |
+| Choices that matter | 2 | medium | Engineering is free to roam, but the card never offered a choice. Crossroads now asks once; the score waits until someone has played it. |
 | Knowing what to do and why | 3 | medium | The card alone leads to orbit. People still got lost in December. |
 | Learning a skill | 2 | medium | The most repeated work, drilling, asked for no skill. |
 | Risk and reward | 2 | medium | On the ground almost nothing can go better or worse than planned. |
@@ -37,7 +37,7 @@ Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 co
 | 2 | The lost graphics device (#776) | It ends the game. Speed was improved in #778, #779 and #811, the crash was never reproduced | An evening on the Iris Xe laptop on Godot 4.8 without it |
 | 3 | [Hand on the drill](HAND_ON_THE_DRILL_MK1.md) (built) | A third of the steps to orbit are drilling and cutting | Jeremy uses E without being told to, and wants to |
 | 4 | [Hunches](HUNCHES_MK1.md) (built): say what a test will show before it runs | Research is guessing and finding out, and the player does neither now | A right hunch gives something real, a wrong one costs nothing |
-| 5 | Two ways on at two points of the road | Choice | Both ways reach orbit, and differ in what they cost and give |
+| 5 | [Crossroads](CROSSROADS_MK1.md) (first of two built): two ways on at two points of the road | Choice | Both ways reach orbit, and differ in what they cost and give |
 | 6 | The same hand for cutting off dead hull and pouring metal | 38 more watching steps | As 3 |
 | 7 | Finds in the rock: a pocket of crystals now and then | Surprise | Never needed, never a reason to drill on for hours |
 | 8 | On loading a save: where you were and what comes next | Coming back after days | A card that one key closes |
