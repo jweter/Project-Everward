@@ -152,7 +152,8 @@ func run() -> void:
 	wait(3.0)
 	var flight = eye.free_flight
 	press(KEY_Y)
-	check(eye.last_command == "" and not flight.to_old, "Y does nothing at home")
+	check("yard" in eye.last_command and not flight.to_old, "at home Y belongs to the shipyard")
+	eye.last_command = ""
 	# Gas for the way there and back first.
 	sim.keep_station(true)
 	for i in range(4000):
