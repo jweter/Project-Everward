@@ -74,7 +74,7 @@ const WORDS := {
 	"old-wrecks":{"was":"As far as you knew, you were the first out here.", "now":"Somebody built ships long before you.", "go":"Look at the rest of it. O opens your notes.", "show":"reach", "label":"What you know"},
 	"old-record":{"was":"It knocked or blinked, and waited.", "now":"It has told you its side.", "go":"Read it with O.", "show":"reach", "label":"What you know"},
 	"old-whole":{"was":"Two wrecks and seven riddles.", "now":"You know what neither record says.", "go":"Read the end of your notes with O.", "show":"reach", "label":"What you know"},
-	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X.", "show":"reach", "label":"What you have made"},
+	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X. Then F, and you fly it.", "show":"reach", "label":"What you have made"},
 	"center":{"was":"You had to be there to work there.", "now":"You steer the crash site's workers from up here.", "go":"Open it with K, and choose its first program.", "show":"reach", "label":"What you can reach"},
 	"module-foundry":{"was":"Heavy metal had to be fetched from far away.", "now":"Your diggers' own rock gives some too.", "go":"Keep the diggers at work.", "show":"make", "label":"Where heavy metal comes from"},
 	"module-laboratory":{"was":"The center thought alone.", "now":"Each laboratory makes its programs come faster.", "go":"Give the center a program with K.", "show":"make", "label":"Who works things out"},

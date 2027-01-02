@@ -157,7 +157,9 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 		if YARD.has(p["id"]):
 			add(out, "yard-" + String(p["id"]), 1 if p["on"] else 0, YARD[p["id"]][0], YARD[p["id"]][1], "", "Ship", "%d of 8 parts" % int(yard.get("count", 0)))
 	var berth: Dictionary = sim.get_berth() if sim.has_method("get_berth") else {}
-	add(out, "yard-own", 1 if berth.get("ready", false) else 0, String(berth["drawing"]["name"]) if berth.get("ready", false) else "A ship of your own", "You drew it. Now it is real.")
+	var flown: Array = sim.get_own_ships() if sim.has_method("get_own_ships") else []
+	var own := flown.size() + (1 if berth.get("ready", false) else 0)
+	add(out, "yard-own", own, String((berth if berth.get("ready", false) else flown[-1])["drawing"]["name"]) if own > 0 else "A ship of your own", "You drew it. Now it is real.")
 	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
 	var center: Dictionary = works.get("center", {})
 	var level := int(center.get("level", 0))

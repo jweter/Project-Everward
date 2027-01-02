@@ -144,6 +144,15 @@ public:
     godot::String get_ship_blocker(const godot::String& name) const;
     bool begin_ship(const godot::String& name);
     bool call_off_ship();
+    Array get_own_ships() const;
+    Dictionary get_own_wheel() const;
+    String get_own_ship_blocker(int64_t which) const;
+    bool fly_own_ship(int64_t which);
+    bool steer_own_ship(const Vector3& push, const Vector3& turn, bool brake);
+    bool let_go_own_ship();
+    bool tow_own_ship(int64_t which);
+    double fill_own_ship();
+    bool start_trial(bool on);
     godot::Dictionary get_berth() const;
     void keep_station(bool on);
     bool start_weld();
