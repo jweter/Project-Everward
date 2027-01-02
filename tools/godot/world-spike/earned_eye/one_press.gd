@@ -234,6 +234,10 @@ func finish_test(q: Dictionary) -> void:
 	wait = PAUSE_S
 	var found := String(q["explanation"]) if q["state"] == "investigated" else "It held."
 	log.append("✓ %s%s %s" % [q["question"], "" if String(q["question"]).ends_with("?") else ":", Plain.tidy(found)])
+	t.refresh()
+	var told: String = t.hunches.verdict(lot) if id == "electrical" else ""
+	if not told.is_empty():
+		log[-1] = log[-1].trim_suffix(".") + ". " + told
 	t.research_message = log[-1]
 	t.refresh()
 	t.press_asking = true

@@ -107,6 +107,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_dec27_playtest.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_hand_drill.gd
+          timeout 600 "$godot" --headless --path "$test_project" --script res://earned_eye/test_hunches.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_short_road.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_onboard_look.gd
@@ -383,7 +384,7 @@ jobs:
       - name: Verify the flight, the dock and what it makes in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
-          for test in achievements music departure_view free_flight docking no_lost_progress hauler whole_flight dock_works control_center station freight factory shipyard design own_flight refit swarm successor; do
+          for test in achievements music departure_view free_flight docking no_lost_progress hauler whole_flight dock_works control_center station freight factory shipyard design own_flight refit swarm great_ship great_visit successor; do
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
 

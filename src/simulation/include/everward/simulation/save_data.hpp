@@ -1789,10 +1789,31 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                             JsonValue e = JsonValue::make_object();
                             e.set("stone", JsonValue(std::string(y.at().id))); e.set("way_s", JsonValue(y.way_s)); e.set("yards_kg", JsonValue(y.yards_kg));
                             e.set("mirrors_kg", JsonValue(y.mirrors_kg)); e.set("copying", JsonValue(y.copying));
+                            if (y.fins_kg > 0.0 || y.finning) { e.set("fins_kg", JsonValue(y.fins_kg)); e.set("finning", JsonValue(y.finning)); }
                             yards.push_back(std::move(e));
                         }
                         far.set("seed", JsonValue(flock.seed)); far.set("yards", std::move(yards));
                         sun.set("swarm", std::move(far));
+                    }
+                    if (const auto& y = t.great; y.out() > 0) {
+                        JsonValue great = JsonValue::make_object(), ships = JsonValue::make_array();
+                        for (const auto& s : y.ships) {
+                            JsonValue e = JsonValue::make_object(), built = JsonValue::make_array(), orders = JsonValue::make_array();
+                            for (const int k : s.built) built.push_back(JsonValue(k < 0 ? std::string() : std::string(great_kinds[static_cast<std::size_t>(k)].id)));
+                            for (const auto& o : s.orders) {
+                                JsonValue one = JsonValue::make_object();
+                                one.set("at", detail::int64_to_json(o.at)); one.set("kind", JsonValue(std::string(great_kinds[static_cast<std::size_t>(o.kind)].id)));
+                                orders.push_back(std::move(one));
+                            }
+                            e.set("form", JsonValue(std::string(great_forms[static_cast<std::size_t>(s.form)].id))); e.set("way_s", JsonValue(s.way_s));
+                            if (s.visited) e.set("visited", JsonValue(true));
+                            if (s.landed) e.set("landed", JsonValue(true));
+                            e.set("built", std::move(built)); e.set("orders", std::move(orders)); e.set("work", JsonValue(s.work));
+                            e.set("name", JsonValue(s.name)); e.set("home_s", JsonValue(s.home_s));
+                            ships.push_back(std::move(e));
+                        }
+                        great.set("heart", JsonValue(y.heart)); great.set("ships", std::move(ships));
+                        sun.set("great", std::move(great));
                     }
                     q.set("sun", std::move(sun));
                 }
@@ -2736,8 +2757,31 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                         if (yards.size() > sun_stones.size()) throw std::runtime_error("invalid star swarm");
                         t.swarm.seed = far->require("seed").as_bool();
                         for (const auto& e : yards)
-                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool()});
+                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool(),
+                                e.find("fins_kg") ? e.require("fins_kg").as_double() : 0.0, e.find("fins_kg") && e.require("finning").as_bool()});
                         if (t.swarm.out() < 1) throw std::runtime_error("invalid star swarm");
+                    }
+                    if (const JsonValue* great = sun->find("great")) {
+                        const auto& ships = great->require("ships").as_array();
+                        if (ships.size() > great_forms.size()) throw std::runtime_error("invalid great ship");
+                        t.great.heart = great->require("heart").as_bool();
+                        for (const auto& e : ships) {
+                            GreatShip s(great_form(e.require("form").as_string()));
+                            s.way_s = e.require("way_s").as_double(); s.work = e.require("work").as_double();
+                            s.name = e.require("name").as_string(); s.home_s = e.require("home_s").as_double();
+                            const auto& built = e.require("built").as_array(); const auto& orders = e.require("orders").as_array();
+                            if (s.form < 0 || built.size() != s.built.size() || orders.size() > s.built.size()) throw std::runtime_error("invalid great ship");
+                            for (std::size_t i = 0; i < built.size(); ++i) {
+                                const auto id = built[i].as_string();
+                                s.built[i] = great_kind(id);
+                                if (!id.empty() && s.built[i] < 0) throw std::runtime_error("invalid great ship");
+                            }
+                            for (const auto& o : orders) s.orders.push_back({small(o.require("at")), great_kind(o.require("kind").as_string())});
+                            if (const JsonValue* v = e.find("visited")) s.visited = v->as_bool();
+                            if (const JsonValue* v = e.find("landed")) s.landed = v->as_bool();
+                            t.great.ships.push_back(std::move(s));
+                        }
+                        if (t.great.out() < 1) throw std::runtime_error("invalid great ship");
                     }
                 } else if (t.count(4) > 0) throw std::runtime_error("invalid sun collectors");
                 if (t.out() < 1 || !station_valid(t)) throw std::runtime_error("invalid station");
@@ -4464,6 +4508,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
             if (center_least_s(w.center,works_pace_most(w),w.study_pace_most())>there+1e-3) throw std::runtime_error("the control center is older than its dock");
             if (w.station.collectors*collector_make_s+std::max(0.0,w.station.spin_s)>there*w.station.count(4)+1e-3) throw std::runtime_error("the sun collectors are older than their dock");
             if (w.station.swarm.out()*seed_make_s/works_pace_most(w)>there+1e-3 || swarm_least_s(w.station.swarm)>there+1.0) throw std::runtime_error("the star swarm is older than its dock");
+            if (w.station.great.out()*heart_make_s/works_pace_most(w)+great_least_s(w.station.great)>there+1.0) throw std::runtime_error("the great ships are older than their dock");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");

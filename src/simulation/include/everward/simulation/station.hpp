@@ -4,6 +4,7 @@
 // A boom grows out of the dock. Every level of the control center opens one more place on it, and
 // the player chooses what goes there. The dock makes a module and lets it out; then somebody has to
 // put it in its place: the player at the controls of the tug, or the tug alone, which takes longer.
+#include "everward/simulation/great_ship.hpp"
 #include "everward/simulation/star_swarm.hpp"
 #include <algorithm>
 #include <array>
@@ -41,12 +42,13 @@ struct Station {
     bool spinning{};                 // the player's order: go on making them
     int light{};                     // of light_jobs: where it goes
     StarSwarm swarm;                 // star_swarm.hpp: what flies round the sun itself
+    GreatYard great;                 // great_ship.hpp: what is built near the sun with that light
     double foundry_kg{};             // heavy metal from common rock, all of it
     [[nodiscard]] int count(int kind) const { return static_cast<int>(std::count(modules.begin(), modules.end(), kind)); }
     [[nodiscard]] int collectors_most() const { return collectors_each * count(4); }
     [[nodiscard]] int collectors_paid() const { return collectors + (spin_s >= 0.0); }
-    [[nodiscard]] double light_most() const { return 1.0 + collector_gain * collectors + swarm.gain(); }      // on whichever job
-    [[nodiscard]] double light_gain(int job) const { return job == light ? light_most() : 1.0 + swarm.gain(); }
+    [[nodiscard]] double light_most() const { return 1.0 + collector_gain * collectors + swarm.gain() + great.gain_most(); }      // on whichever job, at the very most
+    [[nodiscard]] double light_gain(int job) const { return 1.0 + (job == light ? collector_gain * collectors : 0.0) + swarm.gain() + great.gain(job); }
     [[nodiscard]] double sky_share() const { return observatory_share[static_cast<std::size_t>(std::min(3, count(3)))]; }
     [[nodiscard]] int out() const { return static_cast<int>(modules.size()) + (adrift >= 0); }   // that were made
 };
@@ -66,7 +68,7 @@ inline bool station_valid(const Station& s) {
     if (s.light < 0 || s.light >= static_cast<int>(light_jobs.size()) || s.collectors < 0 || s.collectors_paid() > s.collectors_most()) return false;
     if (!std::isfinite(s.spin_s) || (s.spin_s != -1.0 && (s.spin_s < 0.0 || s.spin_s >= collector_make_s))) return false;
     if (s.count(4) == 0 && (s.spinning || s.light != 0 || s.swarm.out() > 0)) return false;
-    if (!swarm_valid(s.swarm)) return false;
+    if (!swarm_valid(s.swarm) || !great_valid(s.great) || (s.great.out() > 0 && s.swarm.marks() < 1)) return false;
     return std::isfinite(s.foundry_kg) && s.foundry_kg >= 0.0 && (s.foundry_kg == 0.0 || s.count(0) > 0);
 }
 inline void station_place(Station& s) {
@@ -74,6 +76,7 @@ inline void station_place(Station& s) {
 }
 inline void station_step_v1(Station& s, double dug_kgps, double dt) {
     swarm_step_v1(s.swarm, dt);
+    great_step_v1(s.great, s.swarm.share(), dt);
     s.foundry_kg += foundry_share * dug_kgps * s.count(0) * dt;
     if (s.tow_s < 0.0) return;
     s.tow_s += dt;

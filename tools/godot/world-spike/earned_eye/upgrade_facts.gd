@@ -89,6 +89,8 @@ const WORDS := {
 	"module-observatory":{"was":"The ship's own eye searched the sky.", "now":"A great mirror shows you where to look.", "go":"Search the sky with K.", "show":"reach", "label":"What you can see"},
 	"module-receiver":{"was":"All that light went past you.", "now":"Mirrors catch it, and the station uses it.", "go":"Have it make mirrors, with K.", "show":"make", "label":"Where the power comes from"},
 	"starlight":{"was":"All that light went out into the dark.", "now":"More of it is yours, and all your work goes faster.", "go":"Look at your star, from the sun station's card.", "show":"make", "label":"Where the power comes from"},
+	"great-heart":{"was":"Your dock was the largest place where you could build.", "now":"You build where the metal and the light are.", "go":"Say what its twelve sections are to be.", "show":"make", "label":"What you can build"},
+	"great-ship":{"was":"Your ships fitted into a berth.", "now":"Your dock would fit into one of its halls.", "go":"Look for it in the sky over your dock.", "show":"make", "label":"What you have made"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"mill":{"was":"Cold air, too thin to keep any warmth.", "now":"Iron dust in it holds the warmth back.", "go":"Build six of them, and the ground begins to help.", "show":"make", "label":"What you have made"},
@@ -102,7 +104,7 @@ const WORDS := {
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground", "lost-house"]
+const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "great-section", "great-visit", "great-hall", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground", "lost-house"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)
