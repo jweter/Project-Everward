@@ -18,6 +18,8 @@ One ship of each form can be built, one after the other.
 
 **Flying there.** A ship of the player's own ([Ship Design](SHIP_DESIGN_MK1.md)) can fly out to a great ship that is home. Its name and distance are marked. From the lattice and the rings one can fly in between the beams, up to the heart. Before a hangar, G fills the tanks with the dock's gas, which the great ship passes on. A ship can be left there, and the tug fetches it.
 
+**Into a hall.** Every hangar section has a hall right through it, 130 m long, 100 m wide and 60 m high, with a rim of light round both mouths. The nearest mouth is marked with its distance. Slow inside (1.5 m/s or less), **L** lets the arms of the hall take hold: they come up out of the floor, close on the ship, and the tanks fill. A push or a turn opens them again. L once more leaves the ship there, and it can be flown from there later.
+
 ## What decides
 
 | Section | Power | Heat | At home |
@@ -47,8 +49,8 @@ The heart gives 4 of power and sheds 3 of heat. The order matters too: early fou
 - `sun` in a save gains `great` when a heart was made. Older saves load unchanged. A save is refused when a ship is under way with a fault, when two are built at once, when sections stand before the heart was there, when there is no light for it, when nobody paid for the heart, or when it all went faster than it can.
 
 - `great_visit.hpp` holds the flying there. A great ship carries the signal 1900 m from its heart, and up to 3000 m before the tug takes over. Its place and turn are numbers there, and `free_flight.gd` has the same ones.
-- Its hull is solid: the middle line of every section with one thickness, and for the facets the closed body. Fins, towers and terraces that stand out further can be flown through.
-- `visited` is an added mark in the save for a great ship that one of the player's ships has been beside.
+- Its hull is solid: the middle line of every section with one thickness, and for the facets the closed body. A hall is a floor, a roof and two walls that stand on it; `great_hull.gd` draws it from the same sizes. Fins, towers and terraces that stand out further can be flown through.
+- `visited` is an added mark in the save for a great ship that one of the player's ships has been beside, and `landed` for one whose arms have held a ship. Which ships are in a hall follows from where they are, and is not saved. Nor is the hold of the arms on a ship that is being flown: in a loaded game it lies still there.
 
 ## Pictures in the game
 
@@ -56,11 +58,11 @@ The heart gives 4 of power and sheds 3 of heat. The order matters too: early fou
 
 ## Tests
 
-`great_ship_tests.cpp` (rules), `check_great_ship` in `station_check.hpp`, part of the docking smoke test (orders, saving at every step, nine forged saves) and `test_great_ship.gd`, which plays it through the screen's buttons from `star_save.json`. For the flying: `great_visit_tests.cpp` (signal, hull, gas, a knock) and `test_great_visit.gd` from `visit_save.json`, with the player's own keys.
+`great_ship_tests.cpp` (rules), `check_great_ship` in `station_check.hpp`, part of the docking smoke test (orders, saving at every step, eleven forged saves) and `test_great_ship.gd`, which plays it through the screen's buttons from `star_save.json`. For the flying: `great_visit_tests.cpp` (signal, hull, gas, a knock, the halls) and `test_great_visit.gd` from `visit_save.json`, with the player's own keys.
 
 ## Next slices (proposed)
 
-1. Touch down inside a hangar, and move in, as with the ships from the yard.
-2. What it does out there: go to other worlds of the sky search with a whole fleet on board.
+1. Move in: the player looks out of the great ship itself.
+2. What it does out there: go to other worlds of the sky search with the ships in its halls on board.
 3. The next classes, Leviathan to Titan. Each is a frame of its own whose sections are as large as this ship. New obstacles come with the size: self-gravity, heat that cannot get out, and a mind that is spread over light-seconds.
 4. More forms from the "Titan Evolution" sheet: water spheres in a frame, arcs, and nested rings round a core.
