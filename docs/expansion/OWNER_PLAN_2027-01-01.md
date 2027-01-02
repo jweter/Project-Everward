@@ -90,6 +90,7 @@ yourself."
 | Control center, then station modules with jobs of their own | 1. the room on the dock and its programs; 2. modules; 3. an observatory that improves the sky search | OPS, STA | 1 is PR #810, open |
 | Ships | 1. builder bot and heavy ship; 2. design tool; 3. swarms; 4. titans | SHP | 1 is PR #812, a draft |
 | Worlds | 1. find, reach and drive on generated worlds; 2. growing, from soil to forest; 3. seas; 4. other stars, then other galaxies | SCI, LIF, GAL | 1 is being built |
+| Other peoples | 1. two old wrecks; 2. to 7. in [CIVILIZATIONS.md](CIVILIZATIONS.md) | CIV | 1 is in review |
 
 **LIF, growing life**, is a new lane. Its slices 2 and 3 in the table above follow these proposed rules:
 seeds come from what the player has learned about living plants, not from taking them; a world is first

@@ -421,7 +421,7 @@ jobs:
       - name: Verify the voyages, the family and the living world in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
-          for test in voyage family change_of_body digger_drive living_world living_bodies; do
+          for test in voyage old_wrecks family change_of_body digger_drive living_world living_bodies; do
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
           # Another first child: one that stays where it finds ground, and makes others there.

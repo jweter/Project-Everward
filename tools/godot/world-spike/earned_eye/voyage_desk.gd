@@ -186,6 +186,8 @@ func refresh() -> void:
 	relief_button.text = "Ask the dock for %.0f kg of gas" % float(v["relief_kg"]) if float(v["relief_s"]) <= 0.0 else "Gas arrives in %s" % DockWorks.span(float(v["relief_s"]))
 	relief_button.disabled = float(v["relief_s"]) > 0.0
 	note.text = "There is too little gas on board for any way home. The dock can send some after you." if v["stranded"] else "Hold still beside your dock and it fills your tank." if v["home"] and float(v["places"].map(func(q): return float(q.get("need_kg", 0.0))).max()) > gas else ""
+	if note.text == "" and works["bodies"][host.free_flight.OLD_PLACE]["seen"] and not v["places"][host.free_flight.OLD_PLACE + 1]["been"] and host.sim.has_method("get_old_wrecks"):
+		note.text = "In your survey probe's picture two glints stand high above the great rock. They are not on any chart."
 	note.visible = note.text != ""
 
 func _input(event: InputEvent) -> void:

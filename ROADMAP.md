@@ -456,6 +456,8 @@ Only after the machine game works, introduce primitive life, technological civil
 
 Observation precedes understanding.
 
+The steps, and what is built ahead of this phase, are in [Other peoples](docs/expansion/CIVILIZATIONS.md).
+
 ## Phase 18 — Conflict
 
 Develop combat from existing physics, sensor, propulsion, manufacturing, communication, automation, damage, repair, replacement, salvage, and recycling systems so it feels native to Everward rather than bolted on.

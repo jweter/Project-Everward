@@ -36,7 +36,7 @@ const CAST := {
 const PROGRAMS := {"dig":["Better digging", "More ice and iron come up, every hour from now on."], "build":["Better building", "The dock makes everything sooner."],
 	"freight":["Better flying", "Every trip is shorter now."], "stores":["Deeper stores", "The dock has room for more."], "study":["Better thinking", "The next ideas come faster."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "center", "child", "body"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "center", "child", "body", "old-wrecks", "old-whole"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -154,6 +154,12 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 		if LivingNotes.IDEAS.has(q["idea_id"]):
 			add(out, "idea-" + String(q["idea_id"]), 1 if q["idea_made"] else 0, LivingNotes.IDEAS[q["idea_id"]][0], LivingNotes.IDEAS[q["idea_id"]][1])
 		add(out, "body-" + String(kind), 1 if q["body_made"] else 0, "%s body" % LivingNotes.NAMES[kind], "You can step into it, and be one of them.")
+	var old_ships: Dictionary = sim.get_old_wrecks() if sim.has_method("get_old_wrecks") else {}
+	var traces: Array = old_ships.get("traces", [])
+	var records: int = traces.filter(func(q): return q["answered"]).size()
+	add(out, "old-wrecks", 1 if traces.any(func(q): return q["seen"]) else 0, "Somebody else", "You are not the first out here. Somebody built ships long before you.", "head")
+	add(out, "old-record", records, many("An answer", records), "You counted the way they did, and it opened to you.", "core", "Records", "%d of 2" % records)
+	add(out, "old-whole", 1 if old_ships.get("all", false) else 0, "Eleven rings", "You know something that neither of them wrote down.", "head")
 
 ## Each bit is hard-faced for itself: the probe's own and those of its mining bots.
 static func hard_faced(upgrades: Array) -> int:

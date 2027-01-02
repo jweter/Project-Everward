@@ -8,6 +8,7 @@
 // account. (MiningSystem also counts what it extracted; keeping one alive across attempts would count cargo
 // twice.) Every operation that can see bad input returns a failure instead of throwing into the engine.
 
+#include "everward/simulation/old_wrecks.hpp"
 #include "everward/simulation/ascent.hpp"
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/first_loop_controls.hpp"
@@ -145,7 +146,7 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
-        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
+        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
         runtime_.set_above_night(false);
         runtime_.set_stern_fan_w(0.0);
         readings_.clear();
@@ -5383,6 +5384,12 @@ public:
         voyage_.to=voyage_nowhere; voyage_.reached=found;
         return true;
     }
+    // Two ships nobody here built (docs/OLD_WRECKS_MK1.md).
+    [[nodiscard]] const OldWrecks& wrecks() const {return wrecks_;}
+    [[nodiscard]] const WreckLamp& wreck_lamp() const {return wreck_lamp_;}
+    [[nodiscard]] bool at_wrecks() const {return ship_ && world_.home() && voyage_.at==wreck_place && !voyage_.under_way();}
+    [[nodiscard]] int wreck_in_view() const {return at_wrecks() ? wreck_looked_at(*ship_) : -1;}
+    bool flash_at_wreck() {return at_wrecks() && wreck_flash(wreck_lamp_,wrecks_,wreck_in_view());}
     [[nodiscard]] double voyage_brake_left_s() const {return voyage_.under_way() ? voyage_brake_s(voyage_,voyage_orbit_mps(),whole_dry_kg()+inventory_kg(propellant_lot)) : 0.0;}
     // Too little gas to get home: the dock sends some after it.
     [[nodiscard]] bool stranded() const {
@@ -6727,7 +6734,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -6783,6 +6790,10 @@ public:
         if (const double hit=place_contact_v1(*ship_,voyage_.at); hit>0.0) stern_bump_mps_=hit;
         if (voyage_.at<0) if (const double hit=dock_contact_v1(*ship_,dock_standing(dock_)); hit>0.0) stern_bump_mps_=hit;
         if (legacy_ && voyage_.home()) if (const double hit=legacy_contact_v1(*ship_,legacy_->at); hit>0.0) stern_bump_mps_=hit;
+        if (voyage_.at==wreck_place) {
+            if (const double hit=wreck_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
+            wrecks_step_v1(wrecks_,wreck_lamp_,*ship_,flight_step_s);
+        } else wreck_lamp_={};
         if (place_reached(*ship_,voyage_.at)) {if (voyage_.at<0) rock_found_=true; if (voyage_.any()) voyage_.reached=true;}
         flight_gas_kgps_=(tank-ship_->gas_kg)/flight_step_s;
         if (const double used=tank-ship_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,tank));
@@ -6810,6 +6821,8 @@ public:
     SpaceDock dock_{};
     DockWorks works_{};
     Voyage voyage_{};
+    OldWrecks wrecks_{};
+    WreckLamp wreck_lamp_{};         // the player's lamp at a record, never saved
     LivingWorld world_{};
     WorldNow world_now_{};           // the animals just now, never saved
     WorldEye world_eye_{};
@@ -8192,7 +8205,7 @@ private:
         if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
         if (departure_ && free_flight_)
             data.orbit = OrbitStay{departure_->start_tick,departure_->plan.gas_kg,departure_->plan.burn_s,departure_->plan.orbit_mps,
-                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_,dock_,works_,voyage_,living_world_saved(),legacy_};
+                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_,dock_,works_,voyage_,living_world_saved(),legacy_,wrecks_};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.recycler = recycler_;
@@ -8347,12 +8360,12 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; wrecks_={}; wreck_lamp_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
                 free_flight_=o.flight; flight_scheme_=o.scheme;
-                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found; works_=o.works; voyage_=o.voyage; world_=o.world; legacy_=o.legacy; station_=false; dock_=o.dock;
+                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found; works_=o.works; voyage_=o.voyage; wrecks_=o.wrecks; world_=o.world; legacy_=o.legacy; station_=false; dock_=o.dock;
             }
             runtime_.set_above_night(free_flight_.has_value());
             runtime_.set_stern_fan_w(docked() ? stern_fan_now_w() : 0.0);

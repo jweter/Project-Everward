@@ -12,6 +12,7 @@ const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
 const FamilyDesk = preload("res://earned_eye/family_desk.gd")
+const WreckNotes = preload("res://earned_eye/old_wreck_notes.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
@@ -57,6 +58,7 @@ var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
 var living_view: Node
 var family_desk: CanvasLayer
+var wreck_notes: CanvasLayer
 var letters_heard:=-1           # -1: not looked at yet
 var waking_desk: CanvasLayer
 var center_desk: CanvasLayer
@@ -262,6 +264,7 @@ func sync_hull() -> void:
 			last_command="A letter has come in. I opens it."
 		letters_heard=heard
 		free_flight.voyage=sim.get_voyage() if free_flight.works.get("engine",false) and sim.has_method("get_voyage") else {}
+		free_flight.old=sim.get_old_wrecks() if free_flight.works.get("engine",false) and sim.has_method("get_old_wrecks") else {}
 		free_flight.legacy=sim.get_legacy() if free_flight.works.get("engine",false) and sim.has_method("get_legacy") else {}
 		departing["child"]=free_flight.heir()
 		departing["legacy"]=free_flight.legacy if free_flight.arriving<=FreeFlight.TURN_BACK_S and not free_flight.moving_in else {}
@@ -769,6 +772,9 @@ func _mount_terminal() -> void:
 		family_desk = FamilyDesk.new()
 		add_child(family_desk)
 		family_desk.mount(self)
+		wreck_notes = WreckNotes.new()
+		add_child(wreck_notes)
+		wreck_notes.mount(self)
 		waking_desk = WakingDesk.new()
 		add_child(waking_desk)
 		waking_desk.mount(self)
@@ -1793,6 +1799,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.hardware_view.forget_news()
 	if achievement_show!=null:
 		achievement_show.forget()
+	if free_flight!=null:
+		free_flight.known_old.clear()
 	saved_at_s=float(sim.get_tick())/1000000.0
 	if departure_view!=null:
 		departure_view.saved=way_back()
@@ -1923,6 +1931,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					open_center()
 				elif event.keycode==KEY_I:
 					read_letters()
+				elif event.keycode==KEY_Y:
+					last_command=free_flight.old_key()
+				elif event.keycode==KEY_O and not free_flight.old.is_empty():
+					free_flight.let_go()
+					last_command=""
+					wreck_notes.open()
 				elif event.keycode==KEY_N and free_flight.skin!=null:
 					change_body()
 				elif event.keycode==KEY_F and free_flight.foot_view():

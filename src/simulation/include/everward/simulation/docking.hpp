@@ -5,6 +5,7 @@
 // broke: the wreck turns its back to the torn end and comes in tail first, slowly. By hand
 // or by the flight computer it is the same flight on the same gas. Then latches draw the
 // halves together and hold them.
+#include "everward/simulation/old_wrecks_log.hpp"
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/living_world.hpp"
 #include "everward/simulation/voyage.hpp"
@@ -143,6 +144,7 @@ struct OrbitStay {
     Voyage voyage{};              // where the whole probe is, and where it is bound (voyage.hpp)
     LivingWorld world{};          // the planet with life, and what is known of it (living_world.hpp)
     std::optional<LegacyBody> legacy{};   // there once the player has moved: the one of the two nobody is in
+    OldWrecks wrecks{};           // what is known of the two above the great rock (old_wrecks_log.hpp)
     [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg; }
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
@@ -184,6 +186,7 @@ inline bool orbit_valid(const OrbitStay& o) {
         for (const double x : o.ship->attitude) {if (!std::isfinite(x)) return false; n += x * x;}
         if (o.weld_s < weld_total_s || std::abs(n - 1.0) > 1e-6) return false;
     }
+    if (!wrecks_valid(o.wrecks, o.voyage)) return false;
     if (o.legacy.has_value() != o.works.body.begun() || (o.legacy && !o.ship)) return false;
     if (o.legacy) {
         const auto& l = *o.legacy; double n = 0.0;

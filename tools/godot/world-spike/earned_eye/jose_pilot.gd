@@ -27,6 +27,7 @@ func toggle(flight: Node3D) -> String:
 		return why + "."
 	on = true
 	beside = false
+	flight.to_old = false      # he keeps to rocks
 	return "José flies you to the rock and keeps you beside it. Any flying key takes the controls back."
 
 ## The keys he holds now, as the player would.
