@@ -103,6 +103,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("list_work","on"),&EverwardSim::list_work);
     ClassDB::bind_method(D_METHOD("send_seed","stone"),&EverwardSim::send_seed);
     ClassDB::bind_method(D_METHOD("order_yards","stone","copying"),&EverwardSim::order_yards);
+    ClassDB::bind_method(D_METHOD("order_fins","stone"),&EverwardSim::order_fins);
     ClassDB::bind_method(D_METHOD("send_light","job"),&EverwardSim::send_light);
     ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
     ClassDB::bind_method(D_METHOD("fly_tug"),&EverwardSim::fly_tug);
@@ -2991,6 +2992,7 @@ bool EverwardSim::list_drop(int64_t i) { return i >= 0 && i < 64 && core_.list_d
 bool EverwardSim::list_work(bool on) { return core_.list_work(on); }
 bool EverwardSim::send_seed(const String& stone) { return core_.send_seed(to_std(stone)); }
 bool EverwardSim::order_yards(const String& stone, bool copying) { return core_.order_yards(to_std(stone), copying); }
+bool EverwardSim::order_fins(const String& stone) { return core_.order_fins(to_std(stone)); }
 bool EverwardSim::send_light(const String& job) { return core_.send_light(job.utf8().get_data()); }
 bool EverwardSim::send_tug() { return core_.send_tug(); }
 bool EverwardSim::fly_tug() { return core_.fly_tug(); }
@@ -3101,11 +3103,13 @@ Dictionary EverwardSim::get_works() const {
                 const auto y = std::find_if(s.yards.begin(), s.yards.end(), [&](const auto& o) { return o.stone == static_cast<int>(i); });
                 const double all = stone_metal_kg(k);
                 Dictionary e;
-                e["id"] = String(std::string(k.id).c_str()); e["au"] = k.au; e["across_m"] = k.across_m; e["metal_kg"] = all; e["needs"] = k.needs; e["share_most"] = stone_share(k, all);
+                e["id"] = String(std::string(k.id).c_str()); e["au"] = k.au; e["across_m"] = k.across_m; e["metal_kg"] = all; e["needs"] = k.needs; e["heats"] = k.cools > 0.0; e["share_most"] = stone_share(k, all);
                 e["double_s"] = stone_double_s(k); e["blocker"] = String::utf8(seed_blocker(s, static_cast<int>(i)).c_str()); e["sent"] = y != s.yards.end();
                 if (y != s.yards.end()) {
                     e["way_share"] = 1.0 - y->way_s / seed_way_s; e["way_s"] = y->way_s; e["yards"] = y->yards_kg / yard_kg; e["yards_share"] = y->yards_kg / all; e["mirrors_share"] = y->mirrors_kg / all;
-                    e["copying"] = y->copying; e["done"] = y->done(); e["share"] = y->share(); e["mirrors_in_s"] = y->mirrors_in_s(); e["can_copy"] = !y->done() && y->yards_kg < yards_most_share * all;
+                    e["copying"] = y->copying; e["done"] = y->done(); e["share"] = y->share(); e["mirrors_in_s"] = y->mirrors_in_s(); e["pace"] = y->pace(); e["hot"] = y->hot(); e["cool_yards"] = y->cool_kg() / yard_kg; e["fins_share"] = y->fins_kg / all; e["finning"] = y->finning; e["can_fin"] = y->can_fin();
+                    e["fins_cost"] = y->fins_want_kg() / all; e["fins_in_s"] = y->fins_want_kg() / (y->yards_kg * y->pace()) * stone_double_s(k) / 0.6931471805599453;
+                    e["can_copy"] = !y->done() && y->yards_kg < yards_most_share * all;
                 }
                 stones.push_back(e);
             }

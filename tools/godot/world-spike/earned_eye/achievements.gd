@@ -40,7 +40,8 @@ const MODULES := {"foundry":["Foundry", "Every load of plain rock now has a litt
 ## The heavy ship, part by part (docs/SHIPYARD_MK1.md).
 const SwarmDesk := preload("res://earned_eye/swarm_desk.gd")
 const STARLIGHT := [["More than a whole world", "You catch as much as all the people on Earth use."], ["A billionth of your star", "Your mirrors make a ring round the sun."],
-	["A millionth of your star", "From far away, somebody could see the glitter."], ["A thousandth of your star", "Nobody ever built anything as large as this."]]
+	["A millionth of your star", "From far away, somebody could see the glitter."], ["A thousandth of your star", "Nobody ever built anything as large as this."],
+	["A hundredth of your star", "Seen from another sun, yours is a little dimmer now."]]
 const YARD := {
 	"spine":["The ship's spine", "There is a keel in the sky, and it is yours."],
 	"hold":["Cargo containers", "The ship already earns its keep: the dock stores more."],
@@ -198,7 +199,7 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	var yards: int = far.get("stones", []).filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size()
 	add(out, "star-yard", yards, many("Star yard", yards), "It makes another like itself. Then there are two.")
 	var reached := int(far.get("reached", 0))
-	add(out, "starlight", reached, STARLIGHT[clampi(reached - 1, 0, 3)][0], STARLIGHT[clampi(reached - 1, 0, 3)][1], "", "Light caught", SwarmDesk.part(float(far.get("share", 0.0))))
+	add(out, "starlight", reached, STARLIGHT[clampi(reached - 1, 0, 4)][0], STARLIGHT[clampi(reached - 1, 0, 4)][1], "", "Light caught", SwarmDesk.part(float(far.get("share", 0.0))))
 	for p in center.get("programs", []):
 		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])
 	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}

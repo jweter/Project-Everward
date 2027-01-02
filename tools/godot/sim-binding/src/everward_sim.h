@@ -126,6 +126,7 @@ public:
     bool list_drop(int64_t i);
     bool list_work(bool on);
     bool order_yards(const String& stone, bool copying);
+    bool order_fins(const String& stone);
     bool send_light(const String& job);
     bool fly_tug();
     bool steer_tug(int along, int across, int out);
