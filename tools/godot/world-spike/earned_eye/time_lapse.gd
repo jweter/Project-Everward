@@ -125,6 +125,7 @@ func start_for(what: String) -> bool:
 		return false
 	asked = what
 	star = _star()
+	heat = _heat()
 	list = _list()
 	return true
 
@@ -135,6 +136,12 @@ func _star() -> Array:
 	if far.is_empty():
 		return []
 	return [far["seed"], far["stones"].filter(func(s): return s["sent"] and float(s["way_share"]) >= 1.0).size(), far["stones"].filter(func(s): return s.get("done", false)).size()]
+
+## Stones where the yards are too hot and nothing is done about it (docs/STAR_HEAT_MK1.md).
+var heat := 0
+func _heat() -> int:
+	var far: Dictionary = host.swarm_desk.swarm() if host.get("swarm_desk") != null else {}
+	return far.get("stones", []).filter(func(s): return s.get("hot", false) and s["copying"] and not s["finning"]).size()
 
 ## And for the build list (docs/BUILD_LIST_MK1.md): what is left, and whether it needs the player.
 var list: Dictionary = {}
@@ -341,10 +348,13 @@ func step(delta: float) -> bool:
 		return true
 	if asked == "sun":
 		var now := _star()
-		if now != star:
+		if _heat() > heat:
+			stop("The yards are too hot and slow down. Grow fins, or begin with the mirrors.")
+		elif now != star:
 			stop("The seed is ready at the dock." if now[0] and not star[0] else "The seed is there, and unfolds its first yard." if int(now[1]) > int(star[1]) else "All of that stone is used up.")
 		elif energy <= RESERVE_J:
 			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
+		heat = _heat()
 		return true
 	if asked == "list":
 		var so := _list()

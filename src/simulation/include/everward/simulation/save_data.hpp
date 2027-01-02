@@ -1599,6 +1599,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                             JsonValue e = JsonValue::make_object();
                             e.set("stone", JsonValue(std::string(y.at().id))); e.set("way_s", JsonValue(y.way_s)); e.set("yards_kg", JsonValue(y.yards_kg));
                             e.set("mirrors_kg", JsonValue(y.mirrors_kg)); e.set("copying", JsonValue(y.copying));
+                            if (y.fins_kg > 0.0 || y.finning) { e.set("fins_kg", JsonValue(y.fins_kg)); e.set("finning", JsonValue(y.finning)); }
                             yards.push_back(std::move(e));
                         }
                         far.set("seed", JsonValue(flock.seed)); far.set("yards", std::move(yards));
@@ -2548,7 +2549,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         if (yards.size() > sun_stones.size()) throw std::runtime_error("invalid star swarm");
                         t.swarm.seed = far->require("seed").as_bool();
                         for (const auto& e : yards)
-                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool()});
+                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool(),
+                                e.find("fins_kg") ? e.require("fins_kg").as_double() : 0.0, e.find("fins_kg") && e.require("finning").as_bool()});
                         if (t.swarm.out() < 1) throw std::runtime_error("invalid star swarm");
                     }
                 } else if (t.count(4) > 0) throw std::runtime_error("invalid sun collectors");

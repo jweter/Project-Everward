@@ -12,8 +12,10 @@ const STONES := {
 	"kiln":["The Kiln", "Closest to the sun of all. Nothing grows faster."],
 	"shoal":["The Shoal", "Fifteen kilometers of rubble in the dark."],
 	"forge":["The Forge", "A mountain of metal in strong light."],
-	"elder":["The Elder", "The largest. All of it as mirrors would be the most anybody ever built."]}
-const MARKS := ["All that Earth uses", "A billionth", "A millionth", "A thousandth"]
+	"elder":["The Elder", "Ninety kilometers of old stone, far out and in no hurry."],
+	"ember":["The Ember", "A small world that glows at night. So much metal, and no way to cool it."],
+	"hermit":["The Hermit", "A world of its own. All of it as mirrors would be the most anybody ever built."]}
+const MARKS := ["All that Earth uses", "A billionth", "A millionth", "A thousandth", "A hundredth"]
 
 var host: Node
 var shade: ColorRect
@@ -36,6 +38,7 @@ var send: Button
 var orders: HBoxContainer
 var copy: Button
 var turn: Button
+var fins: Button
 var advice: Label
 var let_go: Button
 var leave: Button
@@ -134,6 +137,7 @@ func mount(eye: Node) -> void:
 		b.toggle_mode = true
 		b.button_group = group
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fins = _button(column, "", grow_fins)
 	advice = _label(column, "", "")
 	let_go = _button(column, "", pass_time)
 	var room := Control.new()
@@ -214,6 +218,12 @@ func order(copying: bool) -> void:
 	host.sim.order_yards(String(far["stones"][chosen]["id"]), copying)
 	refresh()
 
+## Fins first; then the yards go on with what they did (docs/STAR_HEAT_MK1.md).
+func grow_fins() -> void:
+	if host.sim.order_fins(String(far["stones"][chosen]["id"])):
+		let_go.grab_focus()
+	refresh()
+
 func watching() -> bool:
 	return host.time_lapse.active and host.time_lapse.asked == "sun"
 
@@ -292,6 +302,8 @@ func _stone(s: Dictionary) -> void:
 	about.text = STONES[id][1]
 	about.visible = not there
 	facts.text = "%s across. Yards double every %s. All of it as mirrors: %s of your star." % [wide(float(s["across_m"])), span(float(s["double_s"])), part(float(s["share_most"]))]
+	if s["heats"]:
+		facts.text += " So much stone holds its heat: many yards need fins to stay cool."
 	facts.visible = not there or bool(s["done"])
 	var why := String(s["blocker"])
 	send.visible = not sent
@@ -302,13 +314,14 @@ func _stone(s: Dictionary) -> void:
 	ore_line.visible = sent
 	orders.visible = there and not s["done"]
 	advice.visible = orders.visible
+	fins.visible = orders.visible and bool(s["heats"])
 	if not sent:
 		return
 	if not there:
 		ore_line.text = "The seed is on its way: %s left." % span(float(s["way_s"]))
 		return
 	var mirrors := float(s["mirrors_share"])
-	ore.read(float(s["yards_share"]), mirrors)
+	ore.read(float(s["yards_share"]), mirrors, float(s["fins_share"]))
 	if s["done"]:
 		ore_line.text = "Every bit of it is used. %.0f%% of it flies as mirrors, and they catch %s of your star." % [100.0*mirrors, part(float(s["share"]))]
 		return
@@ -319,7 +332,17 @@ func _stone(s: Dictionary) -> void:
 	copy.set_pressed_no_signal(s["copying"])
 	turn.set_pressed_no_signal(not s["copying"])
 	copy.disabled = not s["can_copy"]
+	var hot: bool = s["hot"]
+	fins.disabled = not s["can_fin"]
+	fins.text = "The yards grow fins: %s left" % span(float(s["fins_in_s"])) if s["finning"] else "Grow fins: %s of the stone, %s" % [_percent(float(s["fins_cost"])).replace("almost nothing", "a tiny part"), span(float(s["fins_in_s"]))] if s["can_fin"] else \
+		"Cool enough for %s yards" % big(float(s["cool_yards"])) if not hot else "Not enough stone left for fins"
+	advice.add_theme_color_override("font_color", Color(1.0, 0.56, 0.36) if hot and not s["finning"] else Look.INK)
+	if s["finning"]:
+		ore_line.text = "%s yards make fins that carry their heat away. Then they go on." % big(yards)
 	var left := float(s["mirrors_in_s"])
+	if hot and not s["finning"]:
+		advice.text = "Too hot: the yards work at %s of their speed. Fins carry the heat away, but fins are never mirrors. All mirrors from now on: done in %s." % [_percent(float(s["pace"])), span(left)]
+		return
 	advice.text = "If they all made mirrors from now on: done in %s. After one more doubling: %s." % [span(left), span(float(s["double_s"]) + left*0.5)] if s["copying"] else "Done in %s. What is still a yard at the end never becomes a mirror." % span(left)
 
 static func _percent(x: float) -> String:
@@ -418,14 +441,19 @@ class Doublings extends Control:
 class Ore extends Control:
 	var yards := 0.0
 	var mirrors := 0.0
-	func read(y: float, m: float) -> void:
+	var fins := 0.0
+	func read(y: float, m: float, f: float) -> void:
 		yards = y
 		mirrors = m
+		fins = f
 		queue_redraw()
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.30, 0.26, 0.23))
 		draw_rect(Rect2(0, 0, size.x*yards, size.y), Color(1.0, 0.52, 0.22))
 		draw_rect(Rect2(size.x*yards, 0, size.x*mirrors, size.y), Color(1.0, 0.86, 0.46))
+		if fins > 0.0:
+			var wide := maxf(3.0, size.x*fins)
+			draw_rect(Rect2(size.x - wide, 0, wide, size.y), Look.ICE)
 		draw_rect(Rect2(Vector2.ZERO, size), Look.LINE, false, 1.0)
 
 ## The light caught, every step ten times the one before, with the marks worth a party.
@@ -433,7 +461,7 @@ class Scale extends Control:
 	var share := 0.0
 	var marks: Array = []
 	const FROM := -14.0
-	const TO := -2.5
+	const TO := -0.9
 	func read(now: float, all: Array) -> void:
 		if now != share or marks.is_empty():
 			share = now
@@ -451,5 +479,8 @@ class Scale extends Control:
 			var got: bool = share >= float(marks[i])
 			draw_circle(Vector2(x, y), 7.0, Color(1.0, 0.84, 0.36) if got else Look.BASALT)
 			draw_arc(Vector2(x, y), 7.0, 0, TAU, 24, Color(1.0, 0.84, 0.36) if got else Look.MUTED, 1.5, true)
-			var room := size.x*0.21
-			draw_multiline_string(Look.bold(), Vector2(clampf(x - room*0.5, 0.0, size.x - room), y - 32.0), MARKS[i], HORIZONTAL_ALIGNMENT_LEFT if x < room*0.5 else HORIZONTAL_ALIGNMENT_CENTER, room, 13, 2, Look.INK if got else Look.MUTED)
+			var room := size.x*0.19
+			# The last two stand close together: one is written to the left of its mark, one to the right.
+			var end: bool = i == marks.size() - 2
+			var from := x + 10.0 - room if end else x - 10.0 if i == marks.size() - 1 else clampf(x - room*0.5, 0.0, size.x - room)
+			draw_multiline_string(Look.bold(), Vector2(from, y - 16.0 if i >= marks.size() - 2 else y - 32.0), MARKS[i], HORIZONTAL_ALIGNMENT_RIGHT if end else HORIZONTAL_ALIGNMENT_LEFT if x < room*0.5 or i == marks.size() - 1 else HORIZONTAL_ALIGNMENT_CENTER, room, 13, 2, Look.INK if got else Look.MUTED)

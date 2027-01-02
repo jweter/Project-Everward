@@ -5313,7 +5313,12 @@ public:
     bool send_seed(std::string_view stone) {return seed_send(works_.station.swarm,sun_stone(stone));}
     bool order_yards(std::string_view stone,bool copying) {
         for (auto& y:works_.station.swarm.yards)
-            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; return true;}
+            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; y.finning=false; return true;}
+        return false;
+    }
+    // Star Heat Mk I (docs/STAR_HEAT_MK1.md)
+    bool order_fins(std::string_view stone) {
+        for (auto& y:works_.station.swarm.yards) if (y.at().id==stone && y.can_fin()) {y.finning=true; return true;}
         return false;
     }
     bool order_survey(bool on) {

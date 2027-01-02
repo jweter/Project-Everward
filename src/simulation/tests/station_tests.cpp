@@ -90,6 +90,23 @@ int main() {
     StarSwarm all; for (int i = 0; i < 8; i += 2) { all.seed = true; assert(seed_send(all, i)); auto& y = all.yards.back(); int s = 0; for (; !y.done(); ++s) { y.copying = y.yards_kg < 0.05 * stone_metal_kg(y.at()); swarm_step_v1(all, 1.0); } assert(s < 4 * 3600 && swarm_valid(all)); }
     all.seed = true; assert(seed_send(all, 7)); for (int i = 0; i < 12 * 3600; ++i) swarm_step_v1(all, 1.0);
     assert(all.share() > 1e-3 && all.marks() == 4 && all.gain() > 1.3 && all.gain() < 1.5);
+    // Star Heat Mk I: a great stone holds its heat. Too many yards slow each other down, until fins cool them.
+    all.seed = true; assert(seed_send(all, 8));
+    auto run_to = [](StarSwarm& w, auto done) { int s = 0; for (; !done(w.yards.back()) && s < 200000; ++s) swarm_step_v1(w, 1.0); assert(s < 200000 && swarm_valid(w)); return s; };
+    run_to(all, [](const auto& y) { return y.hot(); });
+    assert(all.yards.back().pace() > 0.98 && !all.yards[0].can_fin());
+    StarSwarm warm = all, cool = all;
+    for (int i = 0; i < 121; ++i) swarm_step_v1(warm, 1.0);
+    assert(warm.yards.back().yards_kg < 1.75 * all.yards.back().yards_kg && warm.yards.back().pace() < 0.62 && swarm_valid(warm));
+    warm.yards.back().copying = false; const double slow = warm.yards.back().mirrors_in_s(); assert(slow > 40.0 * 3600.0);
+    cool.yards.back().finning = true; run_to(cool, [](const auto& y) { return !y.finning; });
+    assert(!cool.yards.back().hot() && std::abs(cool.yards.back().cool_kg() / cool.yards.back().yards_kg - 4.0) < 1e-6 && cool.yards.back().copying);
+    run_to(cool, [](const auto& y) { return y.hot(); }); assert(cool.yards.back().can_fin()); cool.yards.back().finning = true;
+    run_to(cool, [](const auto& y) { return y.hot(); }); cool.yards.back().copying = false;
+    assert(cool.yards.back().mirrors_in_s() < 4.0 * 3600.0);
+    run_to(cool, [](const auto& y) { return y.done(); });
+    assert(cool.share() > 1e-2 && cool.marks() == 5 && cool.yards.back().fins_kg < 0.002 * stone_metal_kg(sun_stones[8]));
+    { StarSwarm bad = cool; bad.yards.back().fins_kg *= 400.0; assert(!swarm_valid(bad)); bad = cool; bad.yards[0].fins_kg = 1.0; assert(!swarm_valid(bad)); }
     g.station.modules = {4, 4}; for (int i = 0; i < 3602; ++i) collectors_step_v1(g, e, 1e6, 1.0);
     assert(g.station.collectors >= 23 && works_valid(g));                                            // two spindles, twice as fast
     g.station.modules = {4}; assert(!works_valid(g));

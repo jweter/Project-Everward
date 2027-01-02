@@ -16,21 +16,26 @@
 namespace everward::simulation {
 // How far from the sun, how wide, how much of it is metal, and the share of the star's light that has
 // to be caught before a seed can be pushed there.
-struct SunStone { std::string_view id; double au, across_m, metal, needs; };
-inline constexpr std::array<SunStone, 8> sun_stones{{
+// `cools` is the share of its metal that can be yards before the stone itself gets too hot; 0: never.
+struct SunStone { std::string_view id; double au, across_m, metal, needs, cools{}; };
+inline constexpr std::array<SunStone, 10> sun_stones{{
     {"pebble", 0.35, 180.0, 0.50, 0.0},   {"anvil", 0.85, 420.0, 0.70, 0.0},
     {"cinder", 0.25, 900.0, 0.60, 2e-11}, {"hollow", 0.80, 2400.0, 0.50, 2e-11},
     {"kiln", 0.20, 5200.0, 0.60, 5e-9},  {"shoal", 0.70, 15000.0, 0.50, 5e-9},
-    {"forge", 0.30, 36000.0, 0.60, 1e-6}, {"elder", 0.90, 90000.0, 0.50, 1e-6}}};
+    {"forge", 0.30, 36000.0, 0.60, 1e-6}, {"elder", 0.90, 90000.0, 0.50, 1e-6},
+    {"ember", 0.28, 110000.0, 0.60, 1e-3, 1e-3}, {"hermit", 0.60, 250000.0, 0.50, 1e-3, 1e-3}}};
 inline constexpr double stone_kg_m3 = 3500.0, film_kg_m2 = 0.002, au_sphere_m2 = 2.812e23, star_w = 3.828e26;
 inline constexpr double yard_kg = 20000.0;                 // a seed, unfolded
 inline constexpr double yard_double_s_au = 430.0;          // one doubling, one astronomical unit out; quicker where there is more light
 inline constexpr double yards_most_share = 0.5;            // of the stone: then they turn to mirrors by themselves
+// Star Heat Mk I (docs/STAR_HEAT_MK1.md): a great stone has little surface for what is in it. Fins carry the heat away.
+inline constexpr double fins_cool = 20.0;                  // yards that one part of fins keeps cool
+inline constexpr double fins_ahead = 4.0;                  // an order of fins ends when they are enough for so many times the yards
 inline constexpr double seed_way_s = 1800.0;
 inline constexpr double seed_iron_kg = 400.0, seed_more_iron_kg = 150.0, seed_heavy_kg = 24.0, seed_make_s = 2400.0;
 inline constexpr int seed_center_level = 3;
 inline constexpr double swarm_from_share = 1e-12, swarm_gain = 0.15;   // for every ten times more light, on every job at once
-inline constexpr std::array<double, 4> swarm_marks{{5.0e-14, 1e-9, 1e-6, 1e-3}};   // all that people used in 2025; then a billionth, a millionth, a thousandth
+inline constexpr std::array<double, 5> swarm_marks{{5.0e-14, 1e-9, 1e-6, 1e-3, 1e-2}};   // all that people used in 2025; then a billionth, a millionth, a thousandth, a hundredth
 
 inline double stone_metal_kg(const SunStone& s) { return stone_kg_m3 * 0.5235987755982988 * s.across_m * s.across_m * s.across_m * s.metal; }
 inline double stone_share(const SunStone& s, double mirrors_kg) { return mirrors_kg / film_kg_m2 / (au_sphere_m2 * s.au * s.au); }
@@ -41,15 +46,22 @@ struct StarYard {
     double way_s{seed_way_s};        // until the seed is there
     double yards_kg{yard_kg}, mirrors_kg{};
     bool copying{true};              // the player's order: yards, or mirrors
+    double fins_kg{};                // never yards or mirrors again
+    bool finning{};                  // fins first; then the order above goes on
     [[nodiscard]] const SunStone& at() const { return sun_stones[static_cast<std::size_t>(stone)]; }
     [[nodiscard]] double left_kg() const {
-        const double all = stone_metal_kg(at()), left = all - yards_kg - mirrors_kg;
+        const double all = stone_metal_kg(at()), left = all - yards_kg - mirrors_kg - fins_kg;
         return left > 1e-9 * all ? left : 0.0;
     }
+    [[nodiscard]] double cool_kg() const { return at().cools > 0.0 ? at().cools * stone_metal_kg(at()) + fins_cool * fins_kg : stone_metal_kg(at()); }
+    [[nodiscard]] double pace() const { return std::min(1.0, cool_kg() / yards_kg); }      // too hot, they work slower
+    [[nodiscard]] bool hot() const { return !done() && yards_kg > cool_kg() * (1.0 + 1e-9); }
+    [[nodiscard]] double fins_want_kg() const { return at().cools > 0.0 ? std::max(0.0, (fins_ahead * yards_kg - cool_kg()) / fins_cool) : 0.0; }
+    [[nodiscard]] bool can_fin() const { return way_s <= 0.0 && !done() && !finning && yards_kg > 0.5 * cool_kg() && fins_want_kg() > 0.0 && fins_want_kg() < left_kg(); }
     [[nodiscard]] double share() const { return stone_share(at(), mirrors_kg); }
     [[nodiscard]] bool done() const { return left_kg() <= 0.0; }
     // If they all turned to mirrors now.
-    [[nodiscard]] double mirrors_in_s() const { return left_kg() / yards_kg * stone_double_s(at()) / 0.6931471805599453; }
+    [[nodiscard]] double mirrors_in_s() const { return left_kg() / (yards_kg * pace()) * stone_double_s(at()) / 0.6931471805599453; }
 };
 struct StarSwarm {
     bool seed{};                     // one lies at the dock, ready to go
@@ -86,11 +98,20 @@ inline void swarm_step_v1(StarSwarm& s, double dt) {
         if (left <= 0.0) { y.copying = false; continue; }
         const double k = 0.6931471805599453 / stone_double_s(y.at()), room = yards_most_share * stone_metal_kg(y.at()) - y.yards_kg;
         if (room <= 0.0) y.copying = false;
-        if (y.copying) y.yards_kg += std::min({room, left, y.yards_kg * std::expm1(k * dt)});
-        else {
-            const double made = y.yards_kg * k * dt;
+        const double work = y.yards_kg * y.pace() * k * dt;
+        if (y.finning) {
+            const double want = std::min(y.fins_want_kg(), left);
+            y.fins_kg += std::min(want, work);
+            if (work >= want) y.finning = false;
+        } else if (y.copying) {
+            // Up to where it gets too hot they double; from there on they only add.
+            const double free = std::max(0.0, y.cool_kg() - y.yards_kg), grown = y.yards_kg * std::expm1(k * dt);
+            const double more = grown <= free ? grown : free + y.cool_kg() * k * std::max(0.0, dt - (free > 0.0 ? std::log1p(free / y.yards_kg) / k : 0.0));
+            y.yards_kg += std::min({room, left, more});
+        } else {
+            const double made = work;
             // The last of it exactly, so that what is left is nothing.
-            y.mirrors_kg = made >= left * (1.0 - 1e-12) ? stone_metal_kg(y.at()) - y.yards_kg : y.mirrors_kg + made;
+            y.mirrors_kg = made >= left * (1.0 - 1e-12) ? stone_metal_kg(y.at()) - y.yards_kg - y.fins_kg : y.mirrors_kg + made;
         }
     }
 }
@@ -101,10 +122,12 @@ inline bool swarm_valid(const StarSwarm& s) {
     for (const auto& y : s.yards) {
         if (y.stone < 0 || y.stone >= static_cast<int>(sun_stones.size()) || seen[static_cast<std::size_t>(y.stone)]) return false;
         seen[static_cast<std::size_t>(y.stone)] = true;
-        if (!std::isfinite(y.way_s) || !std::isfinite(y.yards_kg) || !std::isfinite(y.mirrors_kg)) return false;
+        if (!std::isfinite(y.way_s) || !std::isfinite(y.yards_kg) || !std::isfinite(y.mirrors_kg) || !std::isfinite(y.fins_kg)) return false;
         const double all = stone_metal_kg(y.at());
-        if (y.way_s < 0.0 || y.way_s > seed_way_s || y.yards_kg < yard_kg || y.mirrors_kg < 0.0 || y.yards_kg > yards_most_share * all * (1.0 + 1e-9) || y.yards_kg + y.mirrors_kg > all * (1.0 + 1e-9)) return false;
-        if (y.way_s > 0.0 && (y.yards_kg != yard_kg || y.mirrors_kg != 0.0)) return false;
+        if (y.way_s < 0.0 || y.way_s > seed_way_s || y.yards_kg < yard_kg || y.mirrors_kg < 0.0 || y.yards_kg > yards_most_share * all * (1.0 + 1e-9) || y.yards_kg + y.mirrors_kg + y.fins_kg > all * (1.0 + 1e-9)) return false;
+        // Fins are only made where they help, and never more than an order of them for the most yards there are.
+        if (y.fins_kg < 0.0 || ((y.fins_kg > 0.0 || y.finning) && y.at().cools <= 0.0) || fins_cool * y.fins_kg > fins_ahead * y.yards_kg * (1.0 + 1e-9)) return false;
+        if (y.way_s > 0.0 && (y.yards_kg != yard_kg || y.mirrors_kg != 0.0 || y.fins_kg != 0.0 || y.finning)) return false;
         if (before < y.at().needs * (1.0 - 1e-9)) return false;
         before += y.share();
     }
@@ -113,7 +136,7 @@ inline bool swarm_valid(const StarSwarm& s) {
 // The least time it can have taken: nothing grows faster than yards that only make yards.
 inline double swarm_least_s(const StarSwarm& s) {
     double most = 0.0;
-    for (const auto& y : s.yards) most = std::max(most, seed_way_s - y.way_s + stone_double_s(y.at()) * std::log2(std::max(1.0, (y.yards_kg + y.mirrors_kg) / yard_kg)));
+    for (const auto& y : s.yards) most = std::max(most, seed_way_s - y.way_s + stone_double_s(y.at()) * std::log2(std::max(1.0, (y.yards_kg + y.mirrors_kg + y.fins_kg) / yard_kg)));
     return most;
 }
 }  // namespace everward::simulation
