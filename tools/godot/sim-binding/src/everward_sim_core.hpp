@@ -8649,6 +8649,17 @@ public:
         return it == specimen_receipts_.end() ? std::nullopt : std::optional<SpecimenProvenance>(it->second);
     }
 
+    // The colour of the mark a sample leaves on a white tile (docs/HUNCHES_MK1.md).
+    // Metal ores mark it black, plain stone white. Brown can be either, and now and
+    // then a dark stone without metal marks it black too. Fixed for each rock.
+    [[nodiscard]] std::string streak(const std::string& lot) const {
+        const auto r=specimen_provenance(lot);
+        if (!r) return {};
+        const auto roll=link_hash("streak-v5:"+std::string(material_source_key(r->source_body_id)))/7%100;
+        if (campaign_resistance_v1(r->source_body_id)<1000.0) return roll<75 ? "black" : "brown";
+        return roll<60 ? "white" : roll<90 ? "brown" : "black";
+    }
+
     [[nodiscard]] std::vector<ScientificKnowledge> research_knowledge() const {
         std::vector<ScientificKnowledge> records;
         for (const auto& lot : research_samples()) {

@@ -353,6 +353,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("set_hand", "held"), &EverwardSim::set_hand);
     ClassDB::bind_method(D_METHOD("get_hand"), &EverwardSim::get_hand);
+    ClassDB::bind_method(D_METHOD("get_streak", "lot"), &EverwardSim::get_streak);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
     ClassDB::bind_method(D_METHOD("get_cache_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_cache_build_blocker);
     ClassDB::bind_method(D_METHOD("start_cache_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_cache_build);
@@ -1844,6 +1845,11 @@ Dictionary EverwardSim::get_outcrop_job() const {
     return d;
 }
 bool EverwardSim::set_hand(bool held) { return core_.set_hand(held); }
+// The mark a sample leaves on a white tile: "black", "brown", "white", or "" for no such sample.
+String EverwardSim::get_streak(const String& lot) const {
+    return String(core_.streak(lot.utf8().get_data()).c_str());
+}
+
 // The hand on the tool (docs/HAND_ON_THE_DRILL_MK1.md): what the gauge shows, and how the last job went.
 Dictionary EverwardSim::get_hand() const {
     const auto& h = core_.hand();

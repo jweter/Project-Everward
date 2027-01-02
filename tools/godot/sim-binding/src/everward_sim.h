@@ -360,6 +360,7 @@ public:
     Dictionary get_outcrop_job() const;
     bool set_hand(bool held);
     Dictionary get_hand() const;
+    String get_streak(const String& lot) const;
     // Mine slice 3: storage cache.
     Dictionary get_cache(const String& id) const;
     String get_cache_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;

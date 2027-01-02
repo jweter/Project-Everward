@@ -8,6 +8,7 @@ const PowerScreen = preload("res://earned_eye/power_screen.gd")
 const MaterialBrowser = preload("res://earned_eye/material_browser.gd")
 const ProjectBrowser = preload("res://earned_eye/project_browser.gd")
 const OnePress = preload("res://earned_eye/one_press.gd")
+const Hunches = preload("res://earned_eye/hunches.gd")
 const PlanStages = preload("res://earned_eye/plan_stages.gd")
 const PartNeeds = preload("res://earned_eye/part_needs.gd")
 const Plain = preload("res://earned_eye/plain_words.gd")
@@ -97,6 +98,7 @@ var load_status: Label
 var load_button: Button
 var unload_button: Button
 var load_note: Label
+var hunches: Hunches          # what the player expects a test to show
 var press: OnePress           # one press for a whole stage of tests
 var press_button: Button
 var press_note: Label
@@ -666,6 +668,9 @@ func mount(eye: Node) -> void:
 	research_consumption.add_theme_color_override("font_color", Look.AMBER)
 	research_consumption.hide()
 	research_right.add_child(research_consumption)
+	hunches = Hunches.new()
+	research_right.add_child(hunches)
+	hunches.called.connect(refresh)
 	press_button = Button.new()
 	press_button.text = OnePress.SINGLE
 	press_button.theme_type_variation = "PrimaryButton"
@@ -2845,6 +2850,8 @@ func press_once() -> void:
 func refresh_press(q: Dictionary) -> void:
 	if press==null:
 		return
+	hunches.settle(rock_evidence)
+	hunches.present(host.sim,research_lot,rock_evidence,press.active)
 	var goal:=press.goal_here()
 	if press.active:
 		press_button.text="Stop"
@@ -3152,6 +3159,7 @@ func refresh_module() -> void:
 			# The screen shows the budget; below it stays what the drive reports.
 			health.present(latest_snapshot.get("integrity", {}))
 			if active_module == "Knowledge":
+				rock_book.hunches=hunches.record()
 				rock_book.present(latest_snapshot, map_screen.collect() if map_screen != null and host.eye_online else [])
 			if active_module != "Diagnostics":
 				data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))

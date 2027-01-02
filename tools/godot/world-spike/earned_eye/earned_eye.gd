@@ -1463,6 +1463,8 @@ func capture_opening_checkpoint() -> String:
 		checkpoint["seated_specimen"]=seated
 	if not terminal.map_screen.notes.is_empty():
 		checkpoint["map_notes"]=terminal.map_screen.notes
+	if not terminal.hunches.calls.is_empty():
+		checkpoint["hunches"]=terminal.hunches.calls
 	return JSON.stringify(checkpoint)
 
 ## The station cuts two sizes: a test portion and a large sample.
@@ -1802,6 +1804,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	var map_notes: Variant=data.get("map_notes",[])
 	if not EngineeringTerminal.MapScreen.valid_notes(map_notes):
 		return false
+	var hunches: Variant=data.get("hunches",[])
+	if not EngineeringTerminal.Hunches.valid(hunches):
+		return false
 	if not waypoint is String or waypoint.length()>128 or not seated is String or seated.length()>128:
 		return false
 	if not active_project is String or active_project.length()>128:
@@ -1864,6 +1869,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if interface_cues != null:
 		interface_cues.stop()
 	terminal.map_screen.load_notes(map_notes)
+	terminal.hunches.load_calls(hunches)
 	terminal.refit.asked=false
 	var panel=terminal.recovery
 	panel.selected=restored_source
