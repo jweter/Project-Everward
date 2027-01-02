@@ -111,6 +111,15 @@ func _piece(b: RefCounted, skin: Material, under: Node3D = self) -> MeshInstance
 	under.add_child(node)
 	return node
 
+## A turned shape with its outside out: the builder's own winds the other way, for leaves seen from both sides.
+func _turned(b: RefCounted, rings: int, sides: int, shape: Callable, c := Color(1, 1, 1, 0), move := Vector3.ZERO) -> void:
+	var from: int = b.index.size()
+	b.turned(rings, sides, shape, c, Vector2.ZERO, move)
+	for i in range(from, b.index.size(), 3):
+		var keep: int = b.index[i + 1]
+		b.index[i + 1] = b.index[i + 2]
+		b.index[i + 2] = keep
+
 func _light(under: Node3D, tint: Color, reach: float, at: Vector3) -> OmniLight3D:
 	var light := OmniLight3D.new()
 	light.light_color = tint
@@ -214,7 +223,7 @@ func _garden(fine: int) -> void:
 	for k in range(2):
 		var r := 2.45 - 0.75*k
 		var step := Shapes.new()
-		step.turned(10, 48, func(t): return [Vector2(r, -0.8), Vector2(r, 0.22 + 0.30*k), Vector2(r - 0.05, 0.28 + 0.30*k), Vector2(0.0, 0.29 + 0.30*k)][mini(3, int(t*3.999))], Color(0, 0, 0.01, 1))
+		_turned(step, 10, 48, func(t): return [Vector2(r, -0.8), Vector2(r, 0.22 + 0.30*k), Vector2(r - 0.05, 0.28 + 0.30*k), Vector2(0.0, 0.29 + 0.30*k)][mini(3, int(t*3.999))], Color(0, 0, 0.01, 1))
 		_piece(step, skins["pale"])
 	for i in range(12):
 		var a := TAU*(i + 0.5*(i % 2))/12.0
@@ -308,7 +317,7 @@ func _end(at: Vector3) -> void:
 	var c := Shapes.new()
 	if grown:
 		skin = Old._skin(HEART)
-		c.turned(18, 30, func(t): return Shapes.round_(t, 0.78, 1.35))
+		_turned(c, 18, 30, func(t): return Shapes.round_(t, 0.78, 1.35))
 		for i in range(c.at.size()):      # three backs, as all of theirs have
 			var p: Vector3 = c.at[i]
 			var k := 1.0 + 0.16*cos(3.0*atan2(p.z, p.x))

@@ -235,6 +235,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_chart","world"),&EverwardSim::get_chart);
     ClassDB::bind_method(D_METHOD("scan_new_site","world","site","share"),&EverwardSim::scan_new_site);
     ClassDB::bind_method(D_METHOD("tap_at_colony"),&EverwardSim::tap_at_colony);
+    ClassDB::bind_method(D_METHOD("call_kin","way"),&EverwardSim::call_kin);
     ClassDB::bind_method(D_METHOD("set_new_eye","eye"),&EverwardSim::set_new_eye);
     ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
@@ -3513,6 +3514,7 @@ Dictionary EverwardSim::get_stars() const {
         x["index"]=i<0 ? -2 : i; x["ours"]=false; x["call"]=star_text(s.call); x["name"]=i<0 ? String() : star_text(w.stars[static_cast<std::size_t>(i)].name);
         x["letter"]=String::chr(new_star_letters[static_cast<std::size_t>(s.kind)]); x["heat_k"]=s.temperature_k; x["light"]=s.light; x["radius"]=s.radius;
         x["ly"]=ly; x["years"]=star_years(ly,core_.sail_share()); x["at"]=Vector3(s.x-here[0],s.y-here[1],s.z-here[2]); x["dips"]=dips; x["visits"]=visits;
+        x["pointed"]=i>=0 && (core_.new_worlds().kin.star==i || std::any_of(w.stars.begin(),w.stars.end(),[&](const auto& p) {return p.worlds.kin.star==i;}));      // another people showed the way to it
         x["found"]=visits>0 ? w.stars[static_cast<std::size_t>(i)].worlds.found : dips; x["more"]=visits==0 && dips<std::min(s.worlds,star_dips_most);
         x["blocker"]=star_text(core_.star_blocker(i<0 ? static_cast<int>(w.stars.size()) : i));
         all.push_back(x);
@@ -3560,7 +3562,25 @@ Dictionary EverwardSim::get_new_worlds() const {
     d["iron_kg"]=core_.world_iron_kg(); d["own_iron_kg"]=core_.iron_kg(); d["lander_iron_kg"]=new_lander_iron_kg; d["gas_kg"]=core_.inventory_kg(propellant_lot);
     const auto& ours=core_.our_worlds(); Array woken; for (const auto& c:ours.colonies) woken.push_back(c.answered);
     d["woken"]=woken; d["houses"]=std::count_if(ours.colonies.begin(),ours.colonies.end(),[](const auto& c) {return c.seen(0);});
+    // Other Peoples Mk I (docs/OTHER_PEOPLES_MK1.md)
+    d["kins"]=core_.all_worlds([](const NewWorlds& x) {return static_cast<int>(x.kin.answered);}); d["kins_seen"]=core_.all_worlds([](const NewWorlds& x) {return static_cast<int>(x.kin.seen(0));}); d["kins_right"]=core_.all_worlds([](const NewWorlds& x) {return static_cast<int>(x.kin.read_right());});
+    d["kin_hidden"]=!new_sun_of(w.seed).ours && kin_at(w.seed).at.world>=w.found;      // they lived on a world here that nobody has found yet
     if (!w.there() || w.site<0) return d;
+    if (w.at_kin()) {
+        const auto& k=kin_at(w.seed); const auto& q=w.kin; const auto& n=now.kin; const auto& ground=new_place_of(w).ground;
+        const auto at=[&](const std::array<double,2>& p) {return Vector3(p[0],new_height(ground,p[0],p[1]),p[1]);};
+        Dictionary h;
+        h["at"]=at(kin_spot(k,0)); h["likeness"]=at(kin_spot(k,1)); h["marks"]=at(kin_spot(k,2)); h["caller"]=at(k.at.ends[static_cast<std::size_t>(k.caller)]); h["turn"]=k.at.turn;
+        h["seed"]=static_cast<int64_t>(new_place_of(w).facts.seed); h["body"]=String(kin_body_ids[static_cast<std::size_t>(k.body)]); h["build"]=String(kin_build_ids[static_cast<std::size_t>(k.build)]); h["tale"]=String(kin_tale_ids[static_cast<std::size_t>(k.tale)]); h["row_kind"]=String(kin_row_ids[static_cast<std::size_t>(k.row_kind)]);
+        h["way"]=String(kin_way_ids[static_cast<std::size_t>(k.way)]); h["arms"]=k.arms; h["legs"]=k.legs; h["tall_m"]=k.tall_m; h["gravity_g"]=k.gravity_g; h["air_bar"]=k.air_bar; h["light"]=k.light;
+        Array looks, all, row; for (const double v:q.look_s) looks.push_back(v/colony_look_s);
+        const auto b=n.near && n.taps==0 && q.greeted>0 && !q.answered ? row_beat(k.row,k.gap,n.play_s) : ColonyBeat{};
+        for (std::size_t i=0;i<kin_numbers;++i) {all.push_back(k.row[i]); row.push_back(static_cast<int>(i)<b.number && static_cast<int>(i)!=k.gap ? k.row[i] : 0);}      // row: only what was heard, and 0 for what was left out
+        h["looks"]=looks; h["numbers"]=all; h["row"]=row; h["number"]=b.number; h["beat"]=b.beat; h["on"]=b.on; h["gap"]=b.number==k.gap;
+        h["look"]=n.look; h["near"]=n.near; h["greeted"]=q.greeted; h["wrong"]=q.wrong; h["right"]=q.read_right(); h["answered"]=q.answered; h["quiet_s"]=n.quiet_s; h["taps"]=n.taps; h["tries"]=n.tries; h["last"]=n.last;
+        h["star"]=q.star<0 ? Dictionary() : sun_told(core_.stars(),core_.star_sky(),q.star);
+        d["kin"]=h;
+    }
     if (const int who=w.people(); who>=0) {      // docs/LOST_COLONIES_MK1.md
         const auto k=static_cast<std::size_t>(who); const auto& c=colony_place(w.seed,k); const auto& q=w.colonies[k]; const auto& n=now.colony; const auto& ground=new_place_of(w).ground;
         const auto at=[&](double x,double z) {return Vector3(x,new_height(ground,x,z),z);};
@@ -3601,6 +3621,8 @@ Dictionary EverwardSim::get_new_world(int64_t i) const {
     if (new_sun_of(n.seed).ours) for (std::size_t k=0;k<colony_count;++k) if (core_.colony_told(k) && f.kind==colony_kinds[k] && colony_place(n.seed,k).world==i) {
         d["people"]=String(std::string(species_v1[k].id).c_str()); d["people_site"]=colony_place(n.seed,k).site; d["people_woken"]=n.colonies[k].answered;
     }
+    // From afar only that something on it is too even; from above also where.
+    if (!new_sun_of(n.seed).ours) if (const auto& k=kin_at(n.seed); k.at.world==i) {d["kin"]=n.kin.answered; if (w.visits>0) d["kin_site"]=k.at.site;}
     if (w.visits<1) return d;
     d["charted"]=core_.new_worlds().worlds[static_cast<std::size_t>(i)].chart.share();
     d["day_s"]=f.day_s; d["tilt_deg"]=f.tilt_deg; d["gravity"]=f.gravity; d["air_bar"]=f.air_bar; d["carbon_bar"]=f.carbon_bar; d["mean_c"]=f.mean_c; d["sea"]=f.sea(); d["sea_share"]=f.sea_share;
@@ -3864,6 +3886,10 @@ bool EverwardSim::sow_sea(int64_t seed) {return seed>=0 && seed<64 && core_.sow_
 bool EverwardSim::dive(bool in) {return core_.dive(in);}
 bool EverwardSim::scan_new_site(int64_t world, int64_t site, double share) {return world>=0 && world<64 && site>=0 && site<64 && core_.scan_new_site(static_cast<int>(world),static_cast<int>(site),share);}
 bool EverwardSim::tap_at_colony() {return core_.tap_at_colony();}
+String EverwardSim::call_kin(int64_t way) {
+    static constexpr std::array<const char*,5> heard{{"","yes","not_so","no_air","quiet"}};
+    return String(heard[static_cast<std::size_t>(core_.call_kin(static_cast<int>(std::clamp<int64_t>(way,-1,99))))]);
+}
 void EverwardSim::set_new_eye(Dictionary eye) {
     everward::simulation::WorldEye e;
     e.on_ground=eye.get("on_ground",false); e.watching=eye.get("watching",false); e.creep=eye.get("creep",false);

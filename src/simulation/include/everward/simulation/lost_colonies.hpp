@@ -36,13 +36,11 @@ inline std::array<double, 2> colony_at(const ColonyPlace& c, double along, doubl
 }
 inline constexpr std::array<int, colony_count> colony_kinds{{new_rust, new_ice}};
 
-inline ColonyPlace colony_make(std::int64_t seed, std::size_t people) {
+// Looks for the ground a house can stand on, on world c.world: near the way and the distance asked
+// for, flat, out of the way of what is there, and with its three ends in reach of a rover. Says how
+// far from the wish it had to go; the smaller, the better. Below 130 the road to it is straight.
+inline double colony_ground(std::int64_t seed, ColonyPlace& c, int from, double way, double want_r, double turn, double enough = 260.0, double stride = 5.0) {
     using namespace world_detail;
-    ColonyPlace c;
-    for (std::size_t i = 0; i < new_world_count && c.world < 0; ++i) if (new_detail::kind_of(seed, i) == colony_kinds[people]) c.world = static_cast<int>(i);
-    auto s = new_detail::key(seed, static_cast<std::uint64_t>(c.world), 40 + people);
-    const int from = static_cast<int>(new_detail::draw(s, 0, new_site_count - 1));
-    const double way = new_detail::between(s, 0.0, 2.0 * pi), want_r = new_detail::between(s, 210.0, 300.0), turn = new_detail::between(s, 0.0, 2.0 * pi);
     // The flattest ground near where it should be. Of three places one always has enough of it.
     double least = 1e18;
     for (std::size_t n = 0; n < new_site_count; ++n) {
@@ -76,7 +74,7 @@ inline ColonyPlace colony_make(std::int64_t seed, std::size_t people) {
             double off = astray + 2600.0 * std::max(0.0, rough - 0.05);
             if (off >= least) continue;
             // And a straight road to it from the lander, as good as there is one.
-            for (double q = 14.0; off < least && q < r; q += 5.0) {
+            for (double q = 14.0; off < least && q < r; q += stride) {
                 const double x = t.x * q / r, z = t.z * q / r;
                 if (new_slope(p.ground, x, z) > 0.8 * new_steep || !new_can_be(p.ground, x, z)) off += 130.0;
                 for (const auto& s2 : p.sights) if (std::hypot(s2.x - x, s2.z - z) < 1.5 + new_sight_stem_m(s2)) off += 130.0;
@@ -84,9 +82,20 @@ inline ColonyPlace colony_make(std::int64_t seed, std::size_t people) {
             if (off >= least) continue;
             least = off; c.x = t.x; c.z = t.z; c.ends = t.ends; c.site = static_cast<int>(site); c.y = here;
         }
-        if (least < 260.0) break;
+        if (least < enough) break;
     }
     c.turn = turn;
+    return least;
+}
+
+inline ColonyPlace colony_make(std::int64_t seed, std::size_t people) {
+    using namespace world_detail;
+    ColonyPlace c;
+    for (std::size_t i = 0; i < new_world_count && c.world < 0; ++i) if (new_detail::kind_of(seed, i) == colony_kinds[people]) c.world = static_cast<int>(i);
+    auto s = new_detail::key(seed, static_cast<std::uint64_t>(c.world), 40 + people);
+    const int from = static_cast<int>(new_detail::draw(s, 0, new_site_count - 1));
+    const double way = new_detail::between(s, 0.0, 2.0 * pi), want_r = new_detail::between(s, 210.0, 300.0), turn = new_detail::between(s, 0.0, 2.0 * pi);
+    colony_ground(seed, c, from, way, want_r, turn);
     c.alive = static_cast<int>(new_detail::draw(s, 0, colony_ends - 1));
     const int step = species_v1[people].count_base, first = 1 + static_cast<int>(new_detail::draw(s, 0, 1));
     for (std::size_t k = 0; k < colony_row; ++k) c.row[k] = first + step * static_cast<int>(k);
@@ -136,23 +145,25 @@ inline bool colony_valid(const ColonyState& s, const ColonyPlace& c) {
 
 // ---- What it says, and when. Nothing is said for the one that is left out.
 struct ColonyBeat { int number{-1}, beat{}; bool on{}; };     // which of the row, how many of it so far, and whether it sounds now
-inline double colony_round_s(const ColonyPlace& c) {
+template <class Row> double row_round_s(const Row& row, int gap) {
     double t = colony_rest_s;
-    for (std::size_t k = 0; k < colony_row; ++k) t += static_cast<int>(k) == c.gap ? colony_gap_s : c.row[k] * colony_beat_s + colony_pause_s;
+    for (std::size_t k = 0; k < row.size(); ++k) t += static_cast<int>(k) == gap ? colony_gap_s : row[k] * colony_beat_s + colony_pause_s;
     return t;
 }
-inline ColonyBeat colony_beat(const ColonyPlace& c, double play_s) {
-    double t = std::fmod(std::max(0.0, play_s), colony_round_s(c));
-    for (std::size_t k = 0; k < colony_row; ++k) {
+template <class Row> ColonyBeat row_beat(const Row& row, int gap, double play_s) {
+    double t = std::fmod(std::max(0.0, play_s), row_round_s(row, gap));
+    for (std::size_t k = 0; k < row.size(); ++k) {
         const int n = static_cast<int>(k);
-        if (n == c.gap) { if (t < colony_gap_s) return {n, 0, false}; t -= colony_gap_s; continue; }
-        const double all = c.row[k] * colony_beat_s;
+        if (n == gap) { if (t < colony_gap_s) return {n, 0, false}; t -= colony_gap_s; continue; }
+        const double all = row[k] * colony_beat_s;
         if (t < all) { const int b = static_cast<int>(t / colony_beat_s); return {n, b + 1, t - b * colony_beat_s < 0.4 * colony_beat_s}; }
-        if (t < all + colony_pause_s) return {n, c.row[k], false};
+        if (t < all + colony_pause_s) return {n, row[k], false};
         t -= all + colony_pause_s;
     }
     return {};
 }
+inline double colony_round_s(const ColonyPlace& c) { return row_round_s(c.row, c.gap); }
+inline ColonyBeat colony_beat(const ColonyPlace& c, double play_s) { return row_beat(c.row, c.gap, play_s); }
 
 // What goes on this moment. Not saved.
 struct ColonyNow { int look{-1}, end{-1}; double play_s{}, tap_s{}; int taps{}, tries{}, last{}; bool talking{}; };
@@ -161,17 +172,20 @@ inline int colony_end_near(const ColonyPlace& c, double x, double z) {
     for (std::size_t e = 0; e < colony_ends; ++e) if (std::hypot(c.ends[e][0] - x, c.ends[e][1] - z) < colony_near_m) return static_cast<int>(e);
     return -1;
 }
+// Is what stands there, so high and so wide, in the middle of the picture?
+inline bool colony_in_eye(const NewGround& g, const WorldRover& r, const WorldEye& eye, double x, double z, double high, double wide, double far) {
+    const double dx = x - r.x, dz = z - r.z, d = std::hypot(dx, dz);
+    if (d > far * std::sqrt(eye.zoom)) return false;
+    const double dy = new_height(g, x, z) + high - new_height(g, r.x, r.z) - world_eye_m, l = std::max(0.1, std::hypot(d, dy));
+    const double off = std::acos(std::clamp((dx * std::cos(eye.tip) * std::cos(eye.yaw) + dy * std::sin(eye.tip) - dz * std::cos(eye.tip) * std::sin(eye.yaw)) / l, -1.0, 1.0));
+    return off < std::atan2(wide, d) + 0.10 / eye.zoom;
+}
 inline void colony_step_v1(const ColonyPlace& c, ColonyState& s, ColonyNow& n, const NewGround& g, const WorldRover& r, double still_s, const WorldEye& eye, double dt) {
     n.look = n.end = -1;
     if (!eye.on_ground || !eye.watching) { n.talking = false; n.taps = 0; n.play_s = 0.0; return; }
-    const double ey = new_height(g, r.x, r.z) + world_eye_m;
-    const double cx = std::cos(eye.tip) * std::cos(eye.yaw), cy = std::sin(eye.tip), cz = -std::cos(eye.tip) * std::sin(eye.yaw);
     for (std::size_t i = colony_looks; i-- > 0 && n.look < 0;) {      // the small thing first: it stands in front of the large one
-        const double tx = i ? c.guest[0] : c.x, tz = i ? c.guest[1] : c.z, dx = tx - r.x, dz = tz - r.z, d = std::hypot(dx, dz);
-        if (d > colony_see_m[i] * std::sqrt(eye.zoom)) continue;
-        const double dy = new_height(g, tx, tz) + (i ? 1.0 : 2.5) - ey, l = std::max(0.1, std::hypot(d, dy));
-        const double off = std::acos(std::clamp((dx * cx + dy * cy + dz * cz) / l, -1.0, 1.0));
-        if (off < std::atan2(i ? 1.2 : 6.5, d) + 0.10 / eye.zoom && !(i && s.seen(i) && !s.seen(0))) n.look = static_cast<int>(i);
+        const double tx = i ? c.guest[0] : c.x, tz = i ? c.guest[1] : c.z;
+        if (colony_in_eye(g, r, eye, tx, tz, i ? 1.0 : 2.5, i ? 1.2 : 6.5, colony_see_m[i]) && !(i && s.seen(i) && !s.seen(0))) n.look = static_cast<int>(i);
     }
     if (n.look >= 0 && std::abs(r.mps) < 1.0) { auto& l = s.look_s[static_cast<std::size_t>(n.look)]; l = std::min(colony_look_s, l + dt); }
     n.end = colony_end_near(c, r.x, r.z);

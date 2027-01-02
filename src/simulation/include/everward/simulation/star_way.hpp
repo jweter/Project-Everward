@@ -154,6 +154,14 @@ inline void star_way_step_v1(std::int64_t universe, StarWay& w, NewWorlds& now, 
     now.found = std::max(now.found, p.dips);   // what was seen from afar is on the chart already
 }
 
+// Other Peoples Mk I: whoever answered is shown the way to a star nobody has watched yet, the nearest
+// one with worlds. It is on the map then, with one world, as if it had been found in its light.
+inline void kin_points(std::int64_t universe, StarWay& w, NewWorlds& now) {
+    if (w.at < 0 || w.asleep() || !now.kin.answered || now.kin.star != -1 || w.stars.size() >= stars_most) return;
+    for (const auto& s : star_choices(universe, w)) if (s.worlds > 0 && star_index(w, s.sector, s.slot) < 0) {
+        w.stars.push_back({s.sector, s.slot, 1, 0, {}, {}, 0.0}); now.kin.star = static_cast<int>(w.stars.size()) - 1; return;
+    }
+}
 inline bool star_way_valid(const StarWay& w, const NewWorlds& now) {
     const auto universe = star_universe(w, now);
     if (w.any() && universe < 1) return false;
@@ -185,6 +193,7 @@ inline bool star_way_valid(const StarWay& w, const NewWorlds& now) {
         if (p.visits > 0 ? its.seed != s->seed || its.found < p.dips : its.any()) return false;
         if (!here && (!its.home() || !new_worlds_valid(its))) return false;
         if (its.paid_dock_kg != 0.0) return false;   // there is no dock out there
+        if (const int k = its.kin.star; k != -1 && (k == i || k >= many || w.stars[static_cast<std::size_t>(k)].dips < 1)) return false;
     }
     return !been || (w.sail_done() && w.years > 0.0);
 }

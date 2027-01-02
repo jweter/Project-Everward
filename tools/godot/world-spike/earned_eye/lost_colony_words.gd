@@ -103,46 +103,51 @@ static func draw(on: Control, v: Node) -> void:
 	var c := of(v.info)
 	if c.is_empty() or v.bare or v.fast or not v.on_ground():
 		return
-	var ink := Color(0.94, 0.95, 0.92, 0.9)
 	var tint: Color = Color(1.0, 0.55, 0.25) if c["people"] == "veyrith" else Color(0.55, 0.85, 1.0)
 	if c["talking"] and not c["answered"]:
 		var at := Vector2(on.size.x*0.5, on.size.y*0.30)
-		var font := on.get_theme_default_font()
 		on.draw_rect(Rect2(at - Vector2(230, 30), Vector2(460, 60)), Color(Look.BASALT, 0.72))
 		if int(c["taps"]) > 0:
 			_dots(on, at, int(c["taps"]), Look.AMBER)
 			return
 		for k in range(3):
-			var here := at + Vector2((k - 1)*150.0, 0)
-			if k > int(c["number"]):
-				on.draw_line(here - Vector2(14, 0), here + Vector2(14, 0), Color(ink, 0.25), 2.0)
-			elif k < int(c["number"]):
-				_known(on, c, k, here, font, tint)
-			elif c["gap"]:
-				on.draw_string(font, here + Vector2(-7, 9), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Look.AMBER)
-			else:
-				_dots(on, here, int(c["beat"]), tint)
+			_cell(on, c, k, at + Vector2((k - 1)*150.0, 0), tint)
 		return
 	var look := int(c["look"])
 	if look < 0 or int(v.info.get("target", -1)) >= 0:
 		return
-	var at: Vector3 = (c["guest"] if look == 1 else c["at"]) + Vector3.UP*(1.2 if look == 1 else 3.6)
+	var share := float(c["guest_look" if look == 1 else "house"])
+	_mark(on, v, (c["guest"] if look == 1 else c["at"]) + Vector3.UP*(1.2 if look == 1 else 3.6), 1.8 if look == 1 else 8.0, WORDS[c["people"]]["guest" if look == 1 else "house"][0] if share >= 1.0 else "Not seen before", share)
+
+## Corners round something in the picture, with its name, and how much of it was seen.
+static func _mark(on: Control, v: Node, at: Vector3, wide: float, text: String, share: float) -> void:
+	var ink := Color(0.94, 0.95, 0.92, 0.9)
 	if v.camera.is_position_behind(at):
 		return
 	var p: Vector2 = v.camera.unproject_position(at)*on.size/Vector2(v.view.size)
-	var r := clampf((1.8 if look == 1 else 8.0)/maxf(v.camera.position.distance_to(at), 0.5)/tan(deg_to_rad(v.camera.fov)*0.5)*on.size.y*0.5, 26.0, on.size.y*0.36)
+	var r := clampf(wide/maxf(v.camera.position.distance_to(at), 0.5)/tan(deg_to_rad(v.camera.fov)*0.5)*on.size.y*0.5, 26.0, on.size.y*0.36)
 	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		var q: Vector2 = p + corner*r
 		on.draw_line(q, q - Vector2(corner.x*minf(14.0, r*0.4), 0), ink, 1.6, true)
 		on.draw_line(q, q - Vector2(0, corner.y*minf(14.0, r*0.4)), ink, 1.6, true)
-	var share := float(c["guest_look" if look == 1 else "house"])
 	var font := on.get_theme_default_font()
 	var base := p + Vector2(-r, minf(r + 20.0, on.size.y - p.y - 150.0))
-	var text: String = WORDS[c["people"]]["guest" if look == 1 else "house"][0] if share >= 1.0 else "Not seen before"
 	on.draw_string_outline(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.6))
 	on.draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
 	on.draw_rect(Rect2(base + Vector2(0, 8), Vector2(100, 4)), Color(0, 0, 0, 0.55))
 	on.draw_rect(Rect2(base + Vector2(0, 8), Vector2(100.0*share, 4)), Look.GREEN if share >= 1.0 else ink)
+
+## One number of the row: still to come, sounding now, left out, or already heard.
+static func _cell(on: Control, c: Dictionary, k: int, here: Vector2, tint: Color) -> void:
+	var font := on.get_theme_default_font()
+	if k > int(c["number"]):
+		on.draw_line(here - Vector2(14, 0), here + Vector2(14, 0), Color(0.94, 0.95, 0.92, 0.22), 2.0)
+	elif k < int(c["number"]):
+		_known(on, c, k, here, font, tint)
+	elif c["gap"]:
+		on.draw_string(font, here + Vector2(-7, 9), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Look.AMBER)
+	else:
+		_dots(on, here, int(c["beat"]), tint)
 
 ## A number already heard in this round. The dots stay, so nobody has to keep it in mind.
 static func _known(on: Control, c: Dictionary, k: int, at: Vector2, font: Font, tint: Color) -> void:

@@ -229,6 +229,8 @@ func _row(w: Dictionary) -> void:
 	_line(text, about + ".", Color(0.86, 0.88, 0.86))
 	if w.has("people"):
 		_line(text, "Your records name this world: there is a house on it, and it is awake." if w["people_woken"] else "%s names this world." % Colony.WORDS[w["people"]]["told"], Look.ICE)
+	if w.has("kin"):
+		_line(text, "Somebody lived here, and told you about it." if w["kin"] else "Something on it shines back too evenly. No rock does that.", Look.ICE)
 	var why := String(w["blocker"])
 	var iron := "" if int(info["aboard"]) > 0 else ", and %.0f kg of iron for a lander" % float(info["lander_iron_kg"])
 	_line(text, why + "." if why != "" else "%s on the way. %.0f kg of gas there and back%s." % [DockWorks.span(float(w["way_s"])), ceilf(float(w["need_gas_kg"])), iron], Look.AMBER if why != "" else Look.MUTED)

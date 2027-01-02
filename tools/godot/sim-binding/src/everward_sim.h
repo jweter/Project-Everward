@@ -235,6 +235,7 @@ public:
     bool dive(bool in);
     bool scan_new_site(int64_t world, int64_t site, double share);
     bool tap_at_colony();
+    godot::String call_kin(int64_t way);
     void set_new_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;

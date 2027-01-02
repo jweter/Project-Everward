@@ -6094,6 +6094,8 @@ public:
         const int who=worlds_.down() ? worlds_.people() : -1;
         return who>=0 && colony_tap(worlds_.colonies[static_cast<std::size_t>(who)],new_now_.colony);
     }
+    // Other Peoples Mk I (docs/OTHER_PEOPLES_MK1.md): a knock, a flash or a low note at what they left.
+    KinHeard call_kin(int way) {return worlds_.down() && worlds_.at_kin() ? kin_call(kin_at(worlds_.seed),worlds_.kin,new_now_.kin,way) : kin_nothing;}
     // A record at the old wrecks that was answered names the world its people lived on.
     [[nodiscard]] const NewWorlds& our_worlds() const {return stars_.home() ? worlds_ : stars_.ours;}   // those round the sun at home
     [[nodiscard]] bool colony_told(std::size_t people) const {
@@ -7492,6 +7494,7 @@ public:
         gather_at_star();
         new_worlds_grow_v1(worlds_,world_time_s());
         if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
+        if (worlds_.kin.answered && worlds_.kin.star==-1) kin_points(star_universe(stars_,worlds_),stars_,worlds_);
         advance_swarm();
         if (!ship_home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();

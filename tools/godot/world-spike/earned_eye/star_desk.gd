@@ -271,6 +271,8 @@ func _worlds(s: Dictionary) -> String:
 	var n := int(s["found"])
 	if int(s["visits"]) > 0:
 		return "You have been there, and know %d of its worlds." % n
+	if s.get("pointed", false):
+		return "Another people pointed to this star, and a world passes in front of it. That is a place to go."
 	return "Nobody has watched it yet." if int(s["index"]) == -2 else "%s in front of it. That is a place to go." % ("One world passes" if n == 1 else "%d worlds pass" % n)
 
 func give_name() -> void:

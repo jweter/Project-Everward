@@ -1378,6 +1378,11 @@ inline JsonValue new_worlds_to_json(const NewWorlds& n) {
         houses.push_back(std::move(y));
     }
     if (!houses.as_array().empty()) c.set("colonies", std::move(houses));
+    if (const auto& k = n.kin; k.any()) {
+        JsonValue y = JsonValue::make_object();
+        y.set("version", int64_to_json(kin_version)); y.set("look_s", list(k.look_s)); y.set("greeted", int64_to_json(k.greeted)); y.set("wrong", int64_to_json(k.wrong)); y.set("answered", JsonValue(k.answered)); y.set("star", int64_to_json(k.star));
+        c.set("kin", std::move(y));
+    }
     return c;
 }
 inline NewWorlds new_worlds_from_json(const JsonValue& c) {
@@ -1435,6 +1440,12 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
         auto& q = n.colonies[p];
         from(y, "look_s", q.look_s); from(y, "hear_s", q.hear_s); q.answered = y.require("answered").as_bool();
         if (!q.any()) throw std::runtime_error("invalid lost colony");
+    }
+    if (const JsonValue* y = c.find("kin")) {
+        auto& k = n.kin;
+        whole(y->require("version"), kin_version, kin_version);
+        from(*y, "look_s", k.look_s); k.greeted = static_cast<int>(whole(y->require("greeted"), 0, 1000)); k.wrong = static_cast<int>(whole(y->require("wrong"), 0, 999)); k.answered = y->require("answered").as_bool(); k.star = static_cast<int>(whole(y->require("star"), -1, 255));
+        if (!k.any()) throw std::runtime_error("invalid people");
     }
     return n;
 }
