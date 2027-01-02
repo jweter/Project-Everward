@@ -351,6 +351,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("work_here"), &EverwardSim::work_here);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
+    ClassDB::bind_method(D_METHOD("set_hand", "held"), &EverwardSim::set_hand);
+    ClassDB::bind_method(D_METHOD("get_hand"), &EverwardSim::get_hand);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
     ClassDB::bind_method(D_METHOD("get_cache_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_cache_build_blocker);
     ClassDB::bind_method(D_METHOD("start_cache_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_cache_build);
@@ -1839,6 +1841,33 @@ Dictionary EverwardSim::get_outcrop_job() const {
     d["kind"] = String::utf8(kind.c_str());
     d["remaining_s"] = core_.outcrop_job_remaining_s();
     d["bit_energy_j"] = everward::binding::SimCore::kDrillBitJ;
+    return d;
+}
+bool EverwardSim::set_hand(bool held) { return core_.set_hand(held); }
+// The hand on the tool (docs/HAND_ON_THE_DRILL_MK1.md): what the gauge shows, and how the last job went.
+Dictionary EverwardSim::get_hand() const {
+    const auto& h = core_.hand();
+    const auto& l = core_.last_hand();
+    Dictionary d;
+    d["fits"] = core_.hand_fits();
+    d["held"] = h.held;
+    d["force"] = h.force;
+    d["founder"] = h.founder;
+    d["heat"] = h.heat;
+    d["bound"] = h.bound();
+    d["speed"] = h.speed;
+    d["good"] = h.good;
+    d["binds"] = h.binds;
+    d["touched"] = h.touched;
+    d["done"] = core_.outcrop_job_done();
+    Dictionary last;
+    last["n"] = l.n;
+    last["kind"] = String::utf8(l.kind.c_str());
+    last["kg"] = l.kg;
+    last["good"] = l.good;
+    last["binds"] = l.binds;
+    last["clean"] = l.clean;
+    d["last"] = last;
     return d;
 }
 Dictionary EverwardSim::get_cache(const String& id) const {

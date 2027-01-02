@@ -2726,7 +2726,7 @@ func arm_job_now() -> String:
 func drill_progress() -> String:
 	if state!="cutting" or cut_job!="drill" or not keep_drilling.button_pressed:
 		return ""
-	return "Drilled %.1f of %.1f kg. The drill carries on by itself."%[maxf(0.0,float(outcrop_info().get("drilled_kg",0.0))-drill_from_kg),drill_goal_kg]
+	return "Drilled %.1f of %.1f kg. The drill carries on by itself. Hold E to lean on it: quicker, and up to twice the rock a pass."%[maxf(0.0,float(outcrop_info().get("drilled_kg",0.0))-drill_from_kg),drill_goal_kg]
 
 func drill_passes(kg: float) -> int:
 	return ceili(kg/maxf(0.01,float(outcrop_info().get("drill_pass_kg",0.5)))-1e-6)

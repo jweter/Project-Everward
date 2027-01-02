@@ -80,11 +80,11 @@ func present() -> void:
 		for line: String in lines:
 			if line.strip_edges().is_empty() or rank.call(line) != wanted:
 				continue
+			if wanted < 2 or brief:
+				# Even the visible supporting line can be ellipsized on a compact screen.
+				context.append(line.strip_edges())
 			if wanted == 2 and brief and not (said == 1 and stack.get_child_count() == 1 and not line.strip_edges().contains("GOAL")):
-				context.append(line.strip_edges())
 				continue
-			if wanted < 2:
-				context.append(line.strip_edges())
 			if wanted == 0:
 				_step(line.strip_edges())
 			else:
@@ -119,8 +119,8 @@ func _step(line: String) -> void:
 			stop.add_child(Icons.mark("ready", 11, Look.MUTED.darkened(0.2)))
 		var last := i == parts.size() - 1
 		var words := Look.text(parts[i], 19 if last else 16, Look.AMBER if last else Look.INK, true)
-		if parts.size() == 1:
-			# A whole sentence wraps like one.
+		if parts.size() == 1 or (last and words.get_minimum_size().x > WAY_PX):
+			# A long final action must wrap rather than expand the card off-screen.
 			words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL

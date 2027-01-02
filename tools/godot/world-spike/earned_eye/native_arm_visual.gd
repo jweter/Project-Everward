@@ -35,6 +35,11 @@ var drill_head: Node3D
 var drill_spin: Node3D
 var drill_dust: CPUParticles3D
 var drill_job: String=""
+## By hand the bit turns with how well it cuts, throws chips when it bites, sparks when it chokes.
+var drill_chips: CPUParticles3D
+var drill_sparks: CPUParticles3D
+var spun := 0.0
+var spun_at := 0.0
 const DRILL_REV_PER_S := 6.0
 const CUT_REV_PER_S := 1.5
 
@@ -133,7 +138,37 @@ func build_drill_head() -> void:
 	dirt.roughness=0.62
 	drill_dust.material_override=dirt
 	add_child(drill_dust)
+	drill_chips=spray_of("DrillChips",28,1.1,Color(0.60,0.52,0.42),0.034,Vector2(0.5,1.1),0.0)
+	drill_sparks=spray_of("DrillSparks",36,0.45,Color(1.0,0.62,0.22),0.006,Vector2(0.9,2.0),5.0)
 	drill_head.hide()
+
+func spray_of(label: String,amount: int,life: float,colour: Color,size_m: float,speed: Vector2,glow: float) -> CPUParticles3D:
+	var spray:=CPUParticles3D.new()
+	spray.name=label
+	spray.amount=amount
+	spray.lifetime=life
+	spray.emitting=false
+	spray.direction=Vector3(0,0.4,1)
+	spray.spread=60.0
+	spray.initial_velocity_min=speed.x
+	spray.initial_velocity_max=speed.y
+	spray.gravity=Vector3(0,-1.2,0)
+	spray.angular_velocity_max=400.0
+	spray.scale_amount_min=0.4
+	spray.scale_amount_max=1.3
+	var bit:=BoxMesh.new()
+	bit.size=Vector3(size_m,size_m*0.5,size_m*0.8)
+	spray.mesh=bit
+	var skin:=StandardMaterial3D.new()
+	skin.albedo_color=colour
+	skin.roughness=0.8
+	if glow>0.0:
+		skin.emission_enabled=true
+		skin.emission=colour
+		skin.emission_energy_multiplier=glow
+	spray.material_override=skin
+	add_child(spray)
+	return spray
 
 ## Shows the drill head on the tool while a native bit is fitted; spin angle
 ## comes from simulation time so a paused simulation holds still.
@@ -143,9 +178,15 @@ func sync_drill(sim: Object,wrist: Vector3,tip: Vector3,fitted: bool) -> void:
 	drill_job=""
 	var direction:=(tip-wrist)
 	sample_head.show()
-	if not fitted or direction.length_squared()<1e-8 or not sim.has_method("get_fitted_drill_bit") or String(sim.get_fitted_drill_bit()).is_empty():
+	if not fitted or direction.length_squared()<1e-8:
+		rest_drill()
+		return
+	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
+	drill_job=String(job.get("kind",""))
+	tool_tip=tip
+	throw_rock(sim,tip)
+	if not sim.has_method("get_fitted_drill_bit") or String(sim.get_fitted_drill_bit()).is_empty():
 		drill_head.hide()
-		drill_dust.emitting=false
 		return
 	direction=direction.normalized()
 	var x:=links[2].global_basis.x.slide(direction).normalized()
@@ -154,14 +195,29 @@ func sync_drill(sim: Object,wrist: Vector3,tip: Vector3,fitted: bool) -> void:
 	drill_head.global_transform=Transform3D(Basis(x,direction,x.cross(direction).normalized()),tip)
 	drill_head.show()
 	sample_head.hide()
-	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
-	drill_job=String(job.get("kind",""))
+	drill_spin.rotation=Vector3(0,spun*TAU,0)
+
+func rest_drill() -> void:
+	drill_head.hide()
+	for spray in [drill_dust,drill_chips,drill_sparks]:
+		spray.emitting=false
+
+## What flies off the rock, and how fast the bit turns: both follow the native job and its time.
+func throw_rock(sim: Object,tip: Vector3) -> void:
 	var rate:=DRILL_REV_PER_S if drill_job=="drill" else CUT_REV_PER_S if drill_job in ["cut","salvage"] else 0.0
 	var seconds:=float(sim.get_tick())/1000000.0
-	drill_spin.rotation=Vector3(0,fmod(seconds*rate,1.0)*TAU,0)
-	drill_dust.global_position=tip
-	tool_tip=tip
+	var hand: Dictionary=sim.get_hand() if sim.has_method("get_hand") else {}
+	var by_hand: bool=bool(hand.get("fits",false)) and (float(hand["force"])>0.0 or bool(hand["bound"]))
+	if by_hand:
+		rate*=0.0 if hand["bound"] else clampf(1.0+0.06*float(hand["speed"]),1.0,2.4)
+	spun=fmod(spun+maxf(0.0,seconds-spun_at)*rate,1.0)
+	spun_at=seconds
+	var good: bool=by_hand and float(hand["force"])>=0.75*float(hand["founder"]) and float(hand["force"])<=float(hand["founder"])
+	for spray in [drill_dust,drill_chips,drill_sparks]:
+		spray.global_position=tip
 	drill_dust.emitting=drill_job in ["drill","cut"]
+	drill_chips.emitting=good and drill_job!="salvage"
+	drill_sparks.emitting=by_hand and (float(hand["heat"])>0.15 or drill_job=="salvage" and good)
 
 func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 	var delta:=b-a
@@ -271,8 +327,7 @@ func sync(sim: Object,online: bool) -> void:
 	var wrist:=joints[2].global_position
 	gripped_id=sim.get_held_specimen(0)
 	if not links[2].visible:
-		drill_head.hide()
-		drill_dust.emitting=false
+		rest_drill()
 		return
 	var direction: Vector3=(tip-wrist).normalized()
 	var side:=links[2].global_basis.x.normalized()
