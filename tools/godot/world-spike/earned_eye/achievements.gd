@@ -48,7 +48,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -171,6 +171,11 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "child", probes_born(child, gone, old), String(child.get("name", "")) if not String(child.get("name", "")).is_empty() else "A new probe", "A whole new probe, built by you. It is waiting to wake.")
 	add(out, "body", 0 if old.is_empty() or old.get("first", false) else 1, "A new body", "You are more than the wreck you woke in.", "core")
 	var world: Dictionary = sim.get_living_world() if sim.has_method("get_living_world") else {}
+	var others: Dictionary = sim.get_new_worlds() if sim.has_method("get_new_worlds") else {}
+	var found := int(others.get("found", 0))
+	add(out, "found-world", found, "A new world" if found < 2 else "%d new worlds" % found, "It moved, and you saw it. Nobody had before you.")
+	var landed := int(others.get("landed", 0))
+	add(out, "new-ground", landed, "First landing" if landed < 2 else "Landing %d" % landed, "Your wheels stand on ground nobody has ever seen.")
 	var notes: Dictionary = world.get("notes", {})
 	for kind in notes:
 		var q: Dictionary = notes[kind]
