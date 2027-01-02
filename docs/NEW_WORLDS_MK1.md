@@ -65,7 +65,7 @@ For an observatory, two calls on `host.new_world_desk`:
 ## Not in this slice
 
 - Growing, and scanning a place from orbit: see [Growing Mk I](GROWING_MK1.md).
-- **Seas:** minerals, plankton, kelp, reefs, swimmers. Cold worlds need warming first.
+- **Seas:** built, [Seas Mk I](SEAS_MK1.md). Cold worlds need warming first.
 - Workers that tend what grows; the harm a strange species
   does to a world with life of its own.
 - Other stars, then other galaxies, with no last one.

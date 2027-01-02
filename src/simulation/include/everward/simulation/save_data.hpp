@@ -1680,6 +1680,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         if (g.sick_lost > 0) v.set("sick", list(std::array<double, 3>{static_cast<double>(g.sick_step), static_cast<double>(g.sick_kind), static_cast<double>(g.sick_lost)}));
                         y.set("grow", std::move(v));
                     }
+                    if (const auto& g = q.sea; g.any()) {
+                        JsonValue v = JsonValue::make_object(), asked = JsonValue::make_array(); const auto& d = g.diver;
+                        v.set("diver", list(std::array<double, 4>{d.x, d.y, d.z, d.yaw})); v.set("in", JsonValue(d.in));
+                        for (const auto& a : g.samples) asked.push_back(list(a));
+                        v.set("samples", std::move(asked)); v.set("packs", detail::int64_to_json(g.packs)); v.set("step", detail::int64_to_json(g.step));
+                        if (g.sown()) { v.set("began", detail::int64_to_json(g.began)); v.set("blooms", detail::int64_to_json(g.blooms)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
+                        y.set("sea", std::move(v));
+                    }
                     sites.push_back(std::move(y));
                 }
                 x.set("sites", std::move(sites));
@@ -2616,6 +2624,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
                         if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid growth"); }
                         if (v->find("sick")) { std::array<double, 3> a{}; from(*v, "sick", a); for (const double d : a) if (!(std::abs(d) < 1e12)) throw std::runtime_error("invalid growth"); g.sick_step = static_cast<std::int64_t>(a[0]); g.sick_kind = static_cast<int>(a[1]); g.sick_lost = static_cast<int>(a[2]); }
+                    }
+                    if (const JsonValue* v = y.find("sea")) {
+                        auto& g = q.sea; auto& d = g.diver; std::array<double, 4> here{}; from(*v, "diver", here);
+                        d.made = true; d.x = here[0]; d.y = here[1]; d.z = here[2]; d.yaw = here[3]; d.in = v->require("in").as_bool();
+                        for (const auto& a : v->require("samples").as_array()) { const auto& two = a.as_array(); if (two.size() != 2 || g.samples.size() >= static_cast<std::size_t>(grow_samples)) throw std::runtime_error("invalid sea"); g.samples.push_back({two[0].as_double(), two[1].as_double()}); }
+                        g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
+                        if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); g.blooms = static_cast<int>(whole(v->require("blooms"), 0, 1000000)); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid sea"); }
                     }
                 }
                 if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
@@ -4281,6 +4296,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (s.grow.step > now || s.grow.step < now - 1) throw std::runtime_error("what grows has another clock");
             if (s.grow.sown() && !lived.read()) throw std::runtime_error("seed that nobody could have written");
             for (const auto& c : s.grow.cells) if ((c.at(seed_moss) > 0.0 || c.at(seed_grass) > 0.0 || c.wood() > 0.0) && lived.readings[2] < world_read_s) throw std::runtime_error("seed that nobody could have written");
+        }
+        if (probe.orbit) for (std::size_t i = 0; i < probe.orbit->worlds.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k) if (const auto& g = probe.orbit->worlds.worlds[i].sites[k].sea; g.any()) {
+            const auto& lived = probe.orbit->world; const auto now = grow_step_at(static_cast<double>(save.simulation_tick)/SimulationClock::TicksPerSecond);
+            if (g.step > now || g.step < now - 1) throw std::runtime_error("a sea has another clock");
+            if (g.diver.in && (static_cast<int>(i) != probe.orbit->worlds.at || static_cast<int>(k) != probe.orbit->worlds.site)) throw std::runtime_error("nobody is in that diver");
+            bool kelp = false, reef = false, swim = false;
+            for (const auto& c : g.cells) { kelp = kelp || c.v[sea_kelp]; reef = reef || c.v[sea_reef]; swim = swim || c.v[sea_swimmers]; }
+            if ((g.sown() && !lived.read()) || (g.sown() && lived.readings[1] < world_read_s) || (kelp && lived.readings[2] < world_read_s) || (reef && !lived.looked(4)) || (swim && !lived.looked(2))) throw std::runtime_error("seed that nobody could have written");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)

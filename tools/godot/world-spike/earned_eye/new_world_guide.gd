@@ -7,15 +7,15 @@ const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "ven
 func open_now() -> Array:
 	if not v.on_ground():
 		return []
-	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + v.grow.open_now()
+	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + (v.tide.open_now() if v.diving() else v.grow.open_now())
 
 func event(one: String) -> String:
-	return "The sun is up." if one == "sun" else v.grow.event(one)
+	return "The sun is up." if one == "sun" else v.tide.event(one) if "sea" in one else v.grow.event(one)
 
 func side(at: Vector2) -> String:
-	var here: Vector3 = v.info["rover"]
+	var here: Vector3 = v.standing()
 	var angle := atan2(-(at.y - here.z), at.x - here.x)
-	var off := rad_to_deg(wrapf(angle - float(v.info["rover_yaw"]) - v.gaze.x, -PI, PI))
+	var off := rad_to_deg(wrapf(angle - v.facing() - v.gaze.x, -PI, PI))
 	return "%.0f m, %s" % [Vector2(at.x - here.x, at.y - here.z).length(), "straight ahead" if absf(off) < 14.0 else "behind you" if absf(off) > 150.0 else "to the left" if off > 0.0 else "to the right"]
 
 ## The nearest thing that is not in the notes: its number, or -1.
@@ -42,11 +42,13 @@ func line() -> String:
 	if not v.on_ground():
 		return "The lander waits for light over the place, in %s." % v.DockWorks.span(float(info["light_in_s"])) if String(info["lander"]) == "waiting" else ""
 	if v.fast:
-		return "Time goes by. It stops when the sun is up%s." % (", or when something else can be sown" if v.info.get("growth", {}).get("sown", false) else "")
+		return "Time goes by. It stops when the sun is up%s." % (", or when something else can be sown" if (v.tide if v.diving() else v.grow).here().get("sown", false) else "")
 	if String(info["stopped"]) != "":
 		return String(info["stopped"])
 	if String(info["reading"]) != "":
 		return {"air":"Measuring the air. Hold still.", "ground":"Tasting the ground. Hold still.", "deep":"Listening to what lies under the ground. Hold still."}[String(info["reading"])]
+	if v.diving() and not info["lamp"] and v.sky.has("sun") and (v.sky["sun"] as Vector3).y < 0.02:
+		return "It is dark down here. Press L for your lamp."
 	var i := int(info["target"])
 	if i >= 0:
 		var what: Array = New.sight(KINDS_[int(v.sights[i*7])], v.world["kind"])
@@ -74,6 +76,11 @@ func next() -> Array:
 		return ["You have seen what there was to see from here.", "press H to fly home"]
 	if String(info["lander"]) == "waiting":
 		return ["It is night down there. The lander goes when there is light to land by.", "press T to let time pass faster"]
+	if v.diving():
+		var step: Array = v.tide.next()
+		if step.is_empty():
+			step = v.tide.waits()
+		return step if not step.is_empty() else ["Nothing can be done in this water for now.", "press X to go back to your rover"]
 	var readings: Dictionary = info["readings"]
 	if float(readings["air"]) < 1.0 or float(readings["ground"]) < 1.0:
 		return ["You are the first to stand here. Begin with what is all round you.", "hold still for a moment"]
@@ -90,6 +97,9 @@ func next() -> Array:
 		return ["%s: %s." % [New.sight(KINDS_[int(v.sights[i*7])], world["kind"])[1], side(at)], "drive there, and keep it in the picture"]
 	if float(readings["deep"]) < 1.0:
 		return ["You do not know yet what lies under the ground. Beside the lander its own hum is in the way.", "drive %.0f m away from the lander and hold still" % float(info["deep_m"])]
+	var sea: Array = v.tide.calls()
+	if not sea.is_empty():
+		return sea
 	var waits: Array = v.grow.waits()
 	if not waits.is_empty():
 		return waits

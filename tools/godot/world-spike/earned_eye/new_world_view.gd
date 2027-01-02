@@ -8,6 +8,7 @@ const NewNotes := preload("res://earned_eye/new_world_notes.gd")
 const NewGuide := preload("res://earned_eye/new_world_guide.gd")
 const NewOver := preload("res://earned_eye/new_world_over.gd")
 const NewGrow := preload("res://earned_eye/new_growth_guide.gd")
+const NewTide := preload("res://earned_eye/new_sea_guide.gd")
 const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2, KEY_4:3, KEY_5:4, KEY_KP_4:3, KEY_KP_5:4}   # a place from above, a seed on the ground
 
 var world: Dictionary = {}             # get_new_world of the one it is about
@@ -16,6 +17,9 @@ var where := ""                        # the world and place the ground was made
 var page := 0                          # notes at this place when last looked
 var page_of := ""
 var grow := NewGrow.new(self)          # words for what the player sows (docs/GROWING_MK1.md)
+var tide := NewTide.new(self)          # and for what goes into the water (docs/SEAS_MK1.md)
+var _sea := PackedByteArray()
+var _sea_of := ""
 var _field := PackedByteArray()        # get_growth_map, for the minute and place in _field_of
 var _field_of := ""
 
@@ -38,8 +42,11 @@ func reset() -> void:
 	# Another save can hold another field at the very same minute.
 	_field_of = ""
 	_field = PackedByteArray()
+	_sea_of = ""
+	_sea = PackedByteArray()
 	if grow != null:
 		grow.told = []
+		tide.told = []
 
 func read_native() -> void:
 	info = host.sim.get_new_worlds() if able() else {}
@@ -47,6 +54,50 @@ func read_native() -> void:
 		world = host.sim.get_new_world(int(info["at"]))
 		if info["down"]:
 			info["growth"] = host.sim.get_growth_here()
+			info["seas"] = host.sim.get_sea_here()
+
+## Is the player's eye in the diver, under water?
+func diving() -> bool:
+	return on_ground() and info.get("diving", false)
+
+## Where the player is down there, and which way the nose points.
+func standing() -> Vector3:
+	return info["diver"] if diving() else info["rover"]
+
+func facing() -> float:
+	return float(info["diver_yaw"] if diving() else info["rover_yaw"])
+
+func sea_field() -> PackedByteArray:
+	var g: Dictionary = info.get("seas", {})
+	if g.is_empty() or not g["can"]:
+		return PackedByteArray()
+	var now := "%d/%d/%d/%d" % [int(info["at"]), int(info["site"]), int(g["step"]), int(g["packs"])]
+	if now != _sea_of:
+		_sea_of = now
+		_sea = host.sim.get_sea_map()
+	return _sea
+
+func sow_sea(k: int) -> void:
+	var g: Dictionary = info["seas"]
+	if not host.sim.sow_sea(k):
+		said = String(g["why"][k]) + "."
+		return
+	var much := float(g["have"][0])
+	read_native()
+	over.sea_bar.flash[k] = 1.0
+	if land != null and land.brine != null:
+		land.brine.refresh()
+	said = ["A rusty cloud drifts away in all directions." if much <= 0.5 else "That is a lot of iron for one place. If everything grows at once, it will rot.", "A breath of green, and it is gone. Give it a few minutes.", "The kelp holds on to the floor.", "A small grey crust sits on the stone.", "They hang still for a moment. Then they are off."][k]
+
+func dive() -> void:
+	if not host.sim.dive(not diving()):
+		said = "There is no sea here to dive in."
+		return
+	let_go()
+	gaze = Vector2.ZERO
+	zoomed = false
+	blink = 0.5
+	read_native()
 
 ## The field of squares as it is this minute.
 func field() -> PackedByteArray:
@@ -90,21 +141,34 @@ func called() -> String:
 
 func _tell_native() -> void:
 	var go := Vector2.ZERO
+	var rise := 0.0
 	var ground := on_ground()
 	if ground and not fast and not host.terminal.menu.visible and not notes.visible and host.eye_online:
 		for code in held:
 			go += DRIVE.get(code, Vector2.ZERO)
+			rise += RISE.get(code, 0.0)
 	host.sim.set_new_eye({"on_ground":ground, "watching":ground and not fast and host.eye_online, "creep":held.has(KEY_SHIFT), "forward":clampf(go.x, -1.0, 1.0), "turn":clampf(go.y, -1.0, 1.0),
-		"yaw":float(info.get("rover_yaw", 0.0)) + gaze.x, "tip":gaze.y, "zoom":3.0 if zoomed else 1.0})
+		"rise":clampf(rise, -1.0, 1.0), "yaw":(facing() if ground else 0.0) + gaze.x, "tip":gaze.y, "zoom":3.0 if zoomed else 1.0})
 
 func key(code: int, pressed: bool) -> bool:
 	if notes.visible:
+		return true
+	if code in RISE and diving() and not bare:
+		if pressed and fast:
+			stop_fast("Back to normal time.")
+		if pressed:
+			held[code] = true
+			said = ""
+		else:
+			held.erase(code)
 		return true
 	if code in DRIVE or code in LOOK or code in [KEY_SHIFT, KEY_M, KEY_O, KEY_F11, KEY_ESCAPE, KEY_T, KEY_P] or bare or fast or not pressed:
 		return super(code, pressed)
 	said = ""
 	if code in PICK:
-		if on_ground():
+		if diving():
+			sow_sea(PICK[code])
+		elif on_ground():
 			sow(PICK[code])
 		elif PICK[code] < 3:
 			choose(PICK[code])
@@ -123,6 +187,9 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_V:
 			if host.sim.leave_new_site():
 				_turn_away()
+		KEY_X:
+			if on_ground():
+				dive()
 		KEY_Z:
 			zoomed = not zoomed and over_land()
 		KEY_L:
@@ -155,9 +222,9 @@ func mouse(event: InputEvent, began_here: bool) -> void:
 			choose(k)
 			return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and began_here and on_ground() and not bare and not fast:
-		var row: int = over.bar.row_at(event.position - over.global_position)
+		var row: int = (over.sea_bar if diving() else over.bar).row_at(event.position - over.global_position)
 		if row >= 0:
-			sow(row)
+			sow_sea(row) if diving() else sow(row)
 			return
 	super(event, began_here)
 
@@ -242,6 +309,15 @@ func _ground(delta: float) -> void:
 		var out := -camera.basis.z*Vector3(1, 0, 1)
 		camera.position = Vector3(0.0, land.lander.position.y + 1.75, 0.0) + out.normalized()*1.35
 		fov = 68.0
+	elif diving():
+		var at: Vector3 = info["diver"]
+		var yaw := facing()
+		drift = lerpf(drift, 0.10*signf(wrapf(yaw - last_yaw, -PI, PI)) if absf(wrapf(yaw - last_yaw, -PI, PI)) > 0.0005 else 0.0, 1.0 - exp(-delta*2.5))
+		last_yaw = yaw
+		bob += delta
+		camera.position = at + Vector3(0, 0.05*sin(bob*0.8), 0)
+		camera.basis = Basis.from_euler(Vector3(gaze.y + 0.008*sin(bob*0.6), yaw - PI*0.5 + gaze.x, drift + 0.012*sin(bob*0.5)))
+		fov = lerpf(fov, 24.0 if zoomed else 72.0, 1.0 - exp(-delta*9.0))
 	else:
 		var at: Vector3 = info["rover"]
 		var yaw := float(info["rover_yaw"])
@@ -256,7 +332,11 @@ func _ground(delta: float) -> void:
 		fov = lerpf(fov, 22.0 if zoomed else 64.0, 1.0 - exp(-delta*9.0))
 	camera.fov = fov
 	land.show_sky(sky, camera.position)
-	lamp.light_energy = lerpf(4.0, 9.0, 1.0 - smoothstep(-0.10, 0.10, toward.y)) if on_ground() and info["lamp"] else 0.0
+	land.below(info, diving(), camera.position, float(sky["t_s"]))
+	lamp.light_energy = lerpf(4.0, 9.0, 1.0 - smoothstep(-0.10, 0.10, toward.y))*(0.35 if diving() else 1.0) if on_ground() and info["lamp"] else 0.0
+
+var drift := 0.0
+var last_yaw := 0.0
 
 const EYE_M := 1.35          # world_eye_m
 
@@ -271,7 +351,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field())
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field())
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:
@@ -287,6 +367,8 @@ func phase() -> String:
 		parts = ["ON THE WAY " + ("TO " + called().to_upper() if String(info["stage"]) == "out" else "HOME"), "%s LEFT" % DockWorks.span(float(info["left_s"])).to_upper()]
 	elif falling():
 		parts = ["LANDER", "%.1f KM UP" % (float(info["fall_m"])/1000.0) if float(info["fall_m"]) > 1000.0 else "%.0f M UP" % float(info["fall_m"])]
+	elif diving():
+		parts = ["DIVER", called().to_upper(), "%.0f M DOWN" % -float((info["diver"] as Vector3).y), "%.0f M OF WATER" % float(info["water_m"]), "LOOKING " + heading()]
 	elif on_ground():
 		parts = ["ROVER", called().to_upper(), "%.0f °C" % float(sky.get("air_c", 0.0)), "LOOKING " + heading(), "%d OF %d NOTES" % [int(info["site_known"]), int(info["site_most"])]]
 	else:
@@ -299,10 +381,16 @@ func key_list() -> Array:
 	if fast:
 		return [["Any key", "stop"]]
 	var keys := []
-	if on_ground():
+	if diving():
+		if info["seas"]["lifeless"]:
+			keys.append(["1 - 5", "let go"])
+		keys.append_array([["W S", "swim where you look"], ["A D", "turn"], ["R F", "up, down"], ["Arrows", "look"], ["X", "back to the rover"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["V", "ship's eye"]])
+	elif on_ground():
 		if info.has("growth") and info["growth"]["can"] and info["growth"]["lifeless"]:
 			keys.append(["1 - 5", "sow"])
 		keys.append_array([["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["V", "ship's eye"]])
+		if info.get("can_dive", false):
+			keys.append(["X", "dive"])
 	elif falling():
 		return [["Arrows", "look"], ["P", "photo mode"], ["Tab", "onboard computer"]]
 	else:

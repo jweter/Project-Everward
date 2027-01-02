@@ -9,6 +9,7 @@
 #include "everward/simulation/living_world.hpp"
 #include "everward/simulation/new_ground.hpp"
 #include "everward/simulation/new_growth.hpp"
+#include "everward/simulation/new_sea.hpp"
 
 namespace everward::simulation {
 inline constexpr double new_lander_iron_kg = 180.0;
@@ -59,6 +60,7 @@ struct NewSiteState {
     std::array<double, new_sight_count> sights{};
     double scanned{};                    // 0 to 1, by small craft from above
     NewGrowth grow{};                    // docs/GROWING_MK1.md
+    NewSea sea{};                        // docs/SEAS_MK1.md
     [[nodiscard]] int known() const { int n = 0; for (const double r : readings) n += int(r >= new_read_s); for (const double s : sights) n += int(s >= new_look_s); return n; }
 };
 struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; };
@@ -82,6 +84,8 @@ struct NewWorlds {
     [[nodiscard]] int known() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += s.known(); return n; }
     [[nodiscard]] int green() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).green >= 9); return n; }
     [[nodiscard]] int forests() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).wood >= grow_forest); return n; }
+    [[nodiscard]] int green_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).green >= 9); return n; }
+    [[nodiscard]] int living_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).swimmers >= sea_alive); return n; }
     [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
 };
 inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
@@ -111,6 +115,7 @@ inline bool new_worlds_valid(const NewWorlds& n) {
             if (s.down && w.visits < 1) return false;
             if (!within(s.scanned, 1.0) || (s.scanned > 0.0 && w.visits < 1) || (s.grow.any() && !s.down)) return false;
             if (s.grow.any() ? !growth_valid(new_place(n.seed, i, k), k, s.grow) : s.grow.sown() || s.grow.packs != 0 || s.grow.step != 0) return false;
+            if (s.sea.any() ? !s.down || !sea_valid(new_place(n.seed, i, k), k, s.sea) : s.sea.diver.in || s.sea.sown() || !s.sea.samples.empty() || s.sea.packs != 0 || s.sea.step != 0) return false;
             if (!std::isfinite(r.x) || !std::isfinite(r.z) || !std::isfinite(r.yaw) || std::abs(r.yaw) > 7.0 || r.mps != 0.0) return false;
             if (s.down) { if (!new_can_be(new_place(n.seed, i, k).ground, r.x, r.z)) return false; }
             else { const WorldRover fresh; if (r.x != fresh.x || r.z != fresh.z || r.yaw != fresh.yaw || r.lamp) return false; }
@@ -204,6 +209,17 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     if (w.lander == "falling") { w.fall_s = std::max(0.0, w.fall_s - dt); if (w.fall_s <= 0.0) { w.lander = "none"; s.down = true; } return; }
     n.reading = n.target = -1;
     if (!eye.on_ground) { s.rover.mps = 0.0; n.still_s = 0.0; return; }
+    if (auto& d = s.sea.diver; d.in) {   // in the water the eye and the keys are the diver's, and the rover waits
+        s.rover.mps = 0.0;
+        if (eye.forward != 0.0) n.stopped.clear();
+        if (const char* why = sea_dive_v1(p, d, eye.forward, eye.turn, eye.tip, eye.rise, eye.creep, dt)) n.stopped = why;
+        n.still_s = d.mps == 0.0 && eye.rise == 0.0 ? n.still_s + dt : 0.0;
+        if (!eye.watching || n.still_s < 0.8 || !sea_sample_due(p, static_cast<std::size_t>(w.site), s.sea)) { n.sample_s = 0.0; return; }
+        if ((n.sample_s += dt) < grow_sample_s) return;
+        n.sample_s = 0.0; s.sea.samples.push_back({d.x, d.z});
+        if (s.sea.lifeless()) s.sea.packs = grow_packs_most;
+        return;
+    }
     new_drive_v1(p, s, n, eye, dt);
     n.still_s = s.rover.mps == 0.0 ? n.still_s + dt : 0.0;
     if (!eye.watching) return;
@@ -229,7 +245,14 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
 inline void new_worlds_grow_v1(NewWorlds& w, double t_s) {
     if (!w.any()) return;
     const auto now = grow_step_at(t_s);
-    for (std::size_t i = 0; i < w.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k)
-        if (auto& g = w.worlds[i].sites[k].grow; g.any()) while (g.step < now) grow_minute_v1(new_place(w.seed, i, k), k, g);
+    for (std::size_t i = 0; i < w.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k) {
+        auto& s = w.worlds[i].sites[k];
+        // Minute by minute together, because the land feeds the sea.
+        while ((s.grow.any() && s.grow.step < now) || (s.sea.any() && s.sea.step < now)) {
+            if (s.grow.any() && s.grow.step < now && (!s.sea.any() || s.grow.step <= s.sea.step)) grow_minute_v1(new_place(w.seed, i, k), k, s.grow);
+            else if (s.sea.any() && s.sea.step < now) sea_minute_v1(new_place(w.seed, i, k), k, s.grow, s.sea);
+            else grow_minute_v1(new_place(w.seed, i, k), k, s.grow);
+        }
+    }
 }
 }  // namespace everward::simulation

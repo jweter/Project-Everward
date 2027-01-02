@@ -371,6 +371,7 @@ uniform float cloud = 0.0;
 uniform vec4 grown_0 = vec4(0.0);
 uniform vec4 grown_1 = vec4(0.0);
 uniform vec4 grown_2 = vec4(0.0);
+uniform vec3 bloomed = vec3(0.0); // how far round each place the sea is green
 varying vec3 rest;
 """ + Living.LUMPS + """
 vec3 spun(vec3 v, float a) { return vec3(v.x*cos(a) - v.z*sin(a), v.y, v.x*sin(a) + v.z*cos(a)); }
@@ -401,6 +402,7 @@ void fragment() {
 	float a = abs(lumps(warp*2.3 + own*3.0, 4) - 0.47), b = abs(lumps(warp*4.7 - own, 3) - 0.44), web = lines*max(smoothstep(0.013, 0.003, a), 0.6*smoothstep(0.010, 0.002, b));
 	c = mix(c, line_c, web*0.8);
 	c = mix(c, mix(sea_c*3.5, sea_c, smoothstep(0.0, -0.06, h - level)), wet);
+	for (int k = 0; k < 3; k++) if (bloomed[k] > 0.0) c = mix(c, vec3(0.035, 0.20, 0.085), wet*0.85*smoothstep(bloomed[k], bloomed[k]*0.4, length(n - grown[k].xyz) + bloomed[k]*1.2*(rough + 0.6*(spot - 0.47))));
 	float ice = smoothstep(caps - 0.05, caps + 0.04, abs(n.y) + 0.14*(spot - 0.47)); c = mix(c, vec3(0.80, 0.84, 0.88)*(1.0 + 0.5*rough), ice);
 	vec3 sunny = mix(mix(vec3(1.0), air_c*1.2 + 0.25, air), vec3(1.0, 0.98, 0.95), smoothstep(-0.02, 0.32, up));
 	vec3 light = sunny*(1.55*pow(max(up, 0.0), 0.8) + 0.05*air*smoothstep(-0.12, 0.2, up));

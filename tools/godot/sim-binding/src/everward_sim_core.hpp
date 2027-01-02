@@ -5681,11 +5681,11 @@ public:
             dock_.iron_kg-=from_dock; worlds_.paid_dock_kg+=from_dock; worlds_.paid_own_kg+=new_lander_iron_kg-from_dock; worlds_.aboard=1;
         }
         if (worlds_.lander=="waiting") {worlds_.lander="none"; worlds_.aboard=1;}
-        for (auto& w:worlds_.worlds) for (auto& s:w.sites) s.rover.mps=0.0;
+        for (auto& w:worlds_.worlds) for (auto& s:w.sites) {s.rover.mps=s.sea.diver.mps=0.0; s.sea.diver.in=false;}
         worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_way_s(facts);
         runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
-        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset();
+        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset(); own_wheel_.reset();
         return true;
     }
     // Down to one of its places: with a lander, or back into the rover that stands there.
@@ -5717,7 +5717,8 @@ public:
     // Up to the ship again; the rover stays where it stands.
     bool leave_new_site() {
         if (!worlds_.down()) return false;
-        worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)].rover.mps=0.0;
+        auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)];
+        s.rover.mps=s.sea.diver.mps=0.0; s.sea.diver.in=false;
         worlds_.site=-1; new_now_={}; new_eye_={};
         return true;
     }
@@ -5750,6 +5751,42 @@ public:
         auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)];
         return grow_sow(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s.grow,seed,s.rover.x,s.rover.z,world_time_s());
     }
+    // Seas Mk I (docs/SEAS_MK1.md): the lander's diver, and what the player puts into the water.
+    [[nodiscard]] std::string sea_seed_blocker(int seed) const {   // empty: the player knows how to make it
+        if (world_.readings[1]<world_read_s) return "Read the sea of the living world: everything there began in it";
+        switch (seed) {
+            case sea_iron: case sea_plankton: return "";
+            case sea_kelp: return world_.readings[2]>=world_read_s ? "" : "Read the leaves on the living world";
+            case sea_reef: return world_.looked(4) ? "" : "Watch a mirror crab on the living world, to learn how a shell is made from water";
+            case sea_swimmers: return world_.looked(2) ? "" : "Watch the ribbons in the living world's bay, to learn how a school keeps together";
+            default: return "There is no such thing";
+        }
+    }
+    [[nodiscard]] std::string dive_blocker() const {
+        if (!new_here()) return "No rover stands on the ground";
+        return sea_world(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site)) ? "" : "There is no sea to dive in here";
+    }
+    // Into the diver, or back into the rover. Each waits where it was left.
+    bool dive(bool in) {
+        if (!dive_blocker().empty()) return false;
+        auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)];
+        auto& d=s.sea.diver;
+        if (d.in==in) return false;
+        if (!d.made) {d=sea_diver(new_place_of(worlds_)); if (!d.made) return false; s.sea.step=grow_step_at(world_time_s());}
+        d.in=in; d.mps=s.rover.mps=0.0; new_now_={};
+        return true;
+    }
+    [[nodiscard]] std::string sea_sow_blocker(int seed) const {
+        const auto* s=new_here();
+        if (!s || !s->sea.diver.in) return "The diver is not in the water";
+        if (const auto why=sea_seed_blocker(seed); !why.empty()) return why;
+        return sea_blocker(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s->sea,seed,s->sea.diver.x,s->sea.diver.z,world_time_s());
+    }
+    bool sow_sea(int seed) {
+        if (!sea_sow_blocker(seed).empty()) return false;
+        auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)].sea;
+        return sea_sow(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s,seed,s.diver.x,s.diver.z,world_time_s());
+    }
     // A place looked at from above by small craft, share by share. It is kept, and never gets less.
     bool scan_new_site(int world,int site,double share) {
         if (!worlds_.there() || worlds_.at!=world || site<0 || site>=static_cast<int>(new_site_count) || !(share>0.0 && share<=1.0)) return false;
@@ -5759,7 +5796,7 @@ public:
     }
     void set_new_eye(const WorldEye& eye) {
         new_eye_=eye;
-        for (double* x:{&new_eye_.forward,&new_eye_.turn,&new_eye_.yaw,&new_eye_.tip}) if (!std::isfinite(*x)) *x=0.0;
+        for (double* x:{&new_eye_.forward,&new_eye_.turn,&new_eye_.yaw,&new_eye_.tip,&new_eye_.rise}) if (!std::isfinite(*x)) *x=0.0;
         new_eye_.zoom=std::isfinite(eye.zoom) ? std::clamp(eye.zoom,1.0,8.0) : 1.0;
     }
     bool light_new_lamp(bool on) {if (!worlds_.down()) return false; worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)].rover.lamp=on; return true;}
