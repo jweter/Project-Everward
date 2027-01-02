@@ -74,8 +74,14 @@ const WORDS := {
 	"old-wrecks":{"was":"As far as you knew, you were the first out here.", "now":"Somebody built ships long before you.", "go":"Look at the rest of it. O opens your notes.", "show":"reach", "label":"What you know"},
 	"old-record":{"was":"It knocked or blinked, and waited.", "now":"It has told you its side.", "go":"Read it with O.", "show":"reach", "label":"What you know"},
 	"old-whole":{"was":"Two wrecks and seven riddles.", "now":"You know what neither record says.", "go":"Read the end of your notes with O.", "show":"reach", "label":"What you know"},
+	"lost-house":{"was":"You only knew their ships.", "now":"You know where some of them lived.", "go":"Listen at each of its three ends. One may still be alive.", "show":"reach", "label":"What you know"},
+	"woken-house":{"was":"A dead house, and a number left out.", "now":"It is awake, and its light stays on.", "go":"Look round inside. Something in there is not like the rest.", "show":"reach", "label":"What you know"},
 	"float-ring":{"was":"The bell held the jet, and metal can only get so hot.", "now":"A field holds it. Every kilogram of gas takes you further.", "go":"Burn hard, and watch how hot the ring gets.", "show":"bar", "from":100.0, "to":130.0, "unit":"%", "label":"Push, and speed from the same gas"},
 	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X. Then F, and you fly it.", "show":"reach", "label":"What you have made"},
+	"refit":{"was":"It flew with the parts it was first given.", "now":"It went back into the berth, and came out as its next version.", "go":"Take it round the hoops again. In the yard you can see what it was before.", "show":"reach", "label":"What you have made"},
+	"makes":{"was":"Your yard knew one way to build each part.", "now":"It has learned a better one: lighter and stronger.", "go":"On the drawing board, press Newest makes. A ship that flies already can come back for them.", "show":"reach", "label":"What the yard knows"},
+	"swarm":{"was":"You had one pair of eyes, wherever you went.", "now":"A whole swarm goes along, and looks for you.", "go":"Fly to a new world, and let them go with F.", "show":"reach", "label":"What you can see"},
+	"swarm-map":{"was":"A ball of light with three places on it.", "now":"You have a map of it, and know what waits where.", "go":"Choose where to land: 1, 2 or 3.", "show":"reach", "label":"What you know"},
 	"center":{"was":"You had to be there to work there.", "now":"You steer the crash site's workers from up here.", "go":"Open it with K, and choose its first program.", "show":"reach", "label":"What you can reach"},
 	"module-foundry":{"was":"Heavy metal had to be fetched from far away.", "now":"Your diggers' own rock gives some too.", "go":"Keep the diggers at work.", "show":"make", "label":"Where heavy metal comes from"},
 	"module-laboratory":{"was":"The center thought alone.", "now":"Each laboratory makes its programs come faster.", "go":"Give the center a program with K.", "show":"make", "label":"Who works things out"},
@@ -87,10 +93,12 @@ const WORDS := {
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"green-ground":{"was":"Bare stone, and rain running off it.", "now":"Life holds on there, and makes soil.", "go":"Sow moss and grass on it.", "show":"make", "label":"What you have made"},
 	"forest":{"was":"Nothing on that world was taller than a stone.", "now":"A forest stands there, and goes on without you.", "go":"Come back later and see how far it got.", "show":"make", "label":"What you have made"},
+	"green-water":{"was":"Clear water, with nothing in it.", "now":"It is full of life too small to see.", "go":"Plant kelp and reef, and something can hide there.", "show":"make", "label":"What you have made"},
+	"living-sea":{"was":"A sea without a sound in it.", "now":"Schools of swimmers, and the sea feeds them by itself.", "go":"Press X and swim among them.", "show":"make", "label":"What you have made"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground"]
+const SMALL := ["silo", "digger", "freighter", "probe", "mirrors", "star-yard", "program-dig", "program-build", "program-freight", "program-stores", "program-study", "found-world", "new-ground", "lost-house"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)

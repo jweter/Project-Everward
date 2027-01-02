@@ -15,6 +15,7 @@ const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const WreckNotes = preload("res://earned_eye/old_wreck_notes.gd")
 const YardDesk = preload("res://earned_eye/yard_desk.gd")
 const DesignDesk = preload("res://earned_eye/design_desk.gd")
+const ShipHistory = preload("res://earned_eye/ship_history.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const NewWorldView = preload("res://earned_eye/new_world_view.gd")
@@ -64,6 +65,7 @@ var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
 var yard_desk: CanvasLayer
 var design_desk: CanvasLayer
+var ship_history: CanvasLayer
 var living_view: Node
 var new_view: Node                # of the worlds made by rules (docs/NEW_WORLDS_MK1.md)
 var new_world_desk: CanvasLayer
@@ -94,7 +96,9 @@ var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
 const Surfaces=preload("res://earned_eye/surfaces.gd")
+const HandDrill = preload("res://earned_eye/hand_drill.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
+var hand_drill: HandDrill
 var markers: Control
 const SiteGuide=preload("res://earned_eye/site_guide.gd")
 const SendOff=preload("res://earned_eye/send_off.gd")
@@ -377,6 +381,8 @@ func sync_hull() -> void:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
+		if hand_drill!=null:
+			hand_drill.watch_tool(camera)
 	if flyer!=null and sim.has_method("get_flyer"):
 		flyer.follow(sim.get_flyer(),drive_delta,eye_online)
 	if worker_view!=null:
@@ -595,6 +601,35 @@ func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	last_command=String(sim.get_hauler().get({"gas":"gas_blocker","rock":"rock_blocker"}.get(cargo,"blocker"),"Join the probe to its stern first"))+"."
 	return false
 
+## What was reached in space is saved by itself, so nothing up there has to be done twice
+## (docs/NO_LOST_PROGRESS.md). In the order of the road; each makes one new save and replaces none.
+const SPACE_MARKS:=["Reached orbit","Joined the main ship","One hull again","Reached the asteroid","The dock stands","The main engine burns","Your first child is awake"]
+const JUST_LOADED := -2
+var progress_kept := -1
+
+func space_mark() -> int:
+	if flying_free.is_empty() or not bool(departing.get("in_orbit",false)):
+		return -1
+	var reached:=[true,departing.get("docked",false),departing.get("welded",false),departing.get("rock_found",false),departing.get("dock_done",false),departing.get("engine",false),departing.get("child",{}).get("awake",false)]
+	return reached.rfind(true)
+
+func keep_progress() -> void:
+	var mark:=space_mark()
+	if mark<0:
+		progress_kept=-1
+		return
+	# What a game loaded up here had reached is in its own save.
+	if progress_kept==JUST_LOADED or progress_kept<0 and mark>0:
+		progress_kept=mark
+	if mark<=progress_kept or not opening_checkpoint_blocker().is_empty():
+		return
+	# One that cannot be written is tried again at the next mark, not sixty times a second.
+	progress_kept=mark
+	if terminal.saves.library.save(SPACE_MARKS[mark]).is_empty():
+		last_command="The game could not save by itself. Open Saves [F5] to do it."
+	else:
+		last_command="Saved: %s."%SPACE_MARKS[mark]
+
 const BEFORE_LAUNCH:="Just before the launch"
 
 ## The save that leads from orbit back to the basin. A game that was closed up
@@ -771,6 +806,8 @@ func settle_drive() -> void:
 		drive_notice=order_text(order)
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and hand_drill!=null:
+		hand_drill.down=false
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and free_flight!=null:
 		free_flight.let_go()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and not held_drive.is_empty():
@@ -815,6 +852,9 @@ func _mount_terminal() -> void:
 		design_desk = DesignDesk.new()
 		add_child(design_desk)
 		design_desk.mount(self)
+		ship_history = ShipHistory.new()
+		add_child(ship_history)
+		ship_history.mount(self)
 		living_view = LivingView.new()
 		add_child(living_view)
 		living_view.mount(self)
@@ -903,6 +943,9 @@ func _build_interface() -> void:
 		site_guide = SiteGuide.new()
 		layer.add_child(site_guide)
 		site_guide.mount(self)
+		hand_drill = HandDrill.new()
+		layer.add_child(hand_drill)
+		hand_drill.mount(self)
 	var panel := PanelContainer.new()
 	status_panel=panel
 	var style := StyleBoxFlat.new()
@@ -1220,6 +1263,8 @@ func work_pace() -> float:
 	var power:=survival_energy()
 	if power.is_empty() or power["critical"] or power["hibernate"]:
 		return 1.0
+	if hand_drill!=null and hand_drill.busy():
+		return 1.0
 	var phase: Dictionary=sim.get_phase_cycle()
 	if not phase.is_empty() or not sim.get_outcrop_job().is_empty() or not String(sim.get_flight_core().get("cutting","")).is_empty():
 		return WORK_RATE
@@ -1306,17 +1351,22 @@ func step(delta: float) -> void:
 			free_flight.tug.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
 		share_the_lab()
+		if hand_drill!=null:
+			hand_drill.before(sim)
 		var advanced: bool = away_view().step(delta) if at_living_world() else time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 		settle_drive()
+		if hand_drill!=null and ready_for_boot:
+			hand_drill.after(sim,delta)
 	_refresh()
 	if interface_cues!=null:
 		interface_cues.observe_flight(departing if ready_for_boot else {},free_flight.voyage if free_flight!=null else {},delta if is_finite(delta) else 0.0)
 	if departure_view!=null:
 		departure_view.show_dock=free_flight.look_at_dock
 		departure_view.ending(departing,self)
+		keep_progress()
 	if terminal.fix_it != null and ready_for_boot and not research_demo:
 		terminal.fix_it.program.sample(sim)
 	if integrated_awakening and not research_demo and terminal.recovery != null:
@@ -1871,6 +1921,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	saved_at_s=float(sim.get_tick())/1000000.0
 	if departure_view!=null:
 		departure_view.saved=way_back()
+	progress_kept=JUST_LOADED
 	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608
@@ -1938,6 +1989,9 @@ func _input(event: InputEvent) -> void:
 		free_flight.mouse(event,markers.feed_rect())
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode==HandDrill.KEY and hand_drill!=null and not event.echo:
+		if hand_drill.press(event.pressed) and event.pressed:
+			return
 	if event is InputEventKey and at_living_world() and eye_online and not event.echo and not (terminal.menu.visible and event.pressed) and away_view().key(event.keycode,event.pressed):
 		if event.pressed:
 			_refresh()
@@ -1980,12 +2034,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
 			var route = terminal.recovery
 			if not flying_free.is_empty():
+				# A card says "press G": the key does it and the card has been read.
+				if event.keycode!=KEY_B and departure_view.asking():
+					departure_view.card.hide()
 				if event.keycode==KEY_B:
 					departure_view.show_card()
+				elif event.keycode==KEY_H and free_flight.adrift():
+					if sim.call_tow():
+						free_flight.let_go()
+						last_command="The hauler is on its way to you."
+				# It joins and it welds, and never takes the two apart again (docs/NO_LOST_PROGRESS.md).
 				elif event.keycode==KEY_G and not free_flight.whole():
 					if sim.start_weld():
 						last_command=""
-					elif not sim.undock() and not sim.start_docking():
+					elif free_flight.docked() and not free_flight.welding():
+						last_command=String(free_flight.hauling.get("weld_blocker","You are joined already"))+"."
+					elif not sim.start_docking():
 						last_command=("The break is welded: you are one probe." if free_flight.hauling.get("welded",false) else String(free_flight.hauling.get("weld_blocker","")) if free_flight.welding() else String(flying_free["dock_blocker"]))+("." if not free_flight.hauling.get("welded",false) else "")
 					free_flight.let_go()
 				elif event.keycode==KEY_G:
@@ -2332,6 +2396,8 @@ func _refresh() -> void:
 				key_list.append(["Q","drive a worker"])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
+			if hand_drill!=null and not hand_drill.kind.is_empty():
+				key_list.push_front(["E","hold to lean on the "+HandDrill.WORDS[hand_drill.kind]])
 			if terminal.recovery!=null and terminal.recovery.launch_ready():
 				key_list.push_front(["Space","launch"])
 			elif terminal.recovery!=null and terminal.recovery.rift_ready():

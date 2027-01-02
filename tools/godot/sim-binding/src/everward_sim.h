@@ -85,6 +85,7 @@ public:
     bool set_flight_scheme(const String& id);
     bool start_docking();
     bool undock();
+    bool call_tow();
     Dictionary get_hauler() const;
     bool send_hauler(const String& cargo, bool keep_going);
     void recall_hauler();
@@ -138,6 +139,8 @@ public:
     bool name_yard_ship(const godot::String& name);
     godot::Array get_drawing_parts() const;
     godot::Array get_drawing_starts() const;
+    godot::PackedStringArray get_drawing_forms() const;
+    godot::Dictionary get_drawing_frame(const godot::Dictionary& drawing) const;
     godot::Array get_drawings() const;
     Dictionary check_drawing(const Dictionary& drawing, const godot::String& was) const;
     bool keep_drawing(const Dictionary& drawing, const godot::String& was);
@@ -154,7 +157,11 @@ public:
     bool tow_own_ship(int64_t which);
     double fill_own_ship();
     bool start_trial(bool on);
+    godot::Dictionary get_swarm() const; String get_swarm_blocker(const String& name) const; bool begin_swarm(const String& name,int64_t count); bool melt_swarm(); String get_swarm_ring_blocker(double tilt_deg) const; bool send_swarm(double tilt_deg); bool call_swarm(); PackedVector2Array get_swarm_spots() const; PackedByteArray get_chart(int64_t world) const;
     godot::Dictionary get_berth() const;
+    godot::Dictionary get_drawing_makes() const;
+    godot::Dictionary check_refit(int64_t which, const godot::Dictionary& drawing) const;
+    bool refit_ship(int64_t which, const godot::Dictionary& drawing);
     void keep_station(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
@@ -213,7 +220,15 @@ public:
     PackedFloat32Array get_growth_trees(int64_t from_i, int64_t from_j, int64_t wide) const;
     PackedVector2Array get_growth_next(int64_t seed) const;
     bool sow_seed(int64_t seed);
+    Dictionary get_sea(int64_t world, int64_t site) const;
+    Dictionary get_sea_here() const;
+    PackedByteArray get_sea_map() const;
+    PackedFloat32Array get_sea_plants(int64_t from_i, int64_t from_j, int64_t wide) const;
+    PackedVector2Array get_sea_next(int64_t seed) const;
+    bool sow_sea(int64_t seed);
+    bool dive(bool in);
     bool scan_new_site(int64_t world, int64_t site, double share);
+    bool tap_at_colony();
     void set_new_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;
@@ -344,6 +359,8 @@ public:
     String get_drill_blocker(int64_t arm, const String& id) const;
     bool start_drill_pass(int64_t arm, const String& id);
     Dictionary get_outcrop_job() const;
+    bool set_hand(bool held);
+    Dictionary get_hand() const;
     // Mine slice 3: storage cache.
     Dictionary get_cache(const String& id) const;
     String get_cache_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;

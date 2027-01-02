@@ -371,6 +371,7 @@ uniform float cloud = 0.0;
 uniform vec4 grown_0 = vec4(0.0);
 uniform vec4 grown_1 = vec4(0.0);
 uniform vec4 grown_2 = vec4(0.0);
+uniform vec3 bloomed = vec3(0.0); // how far round each place the sea is green
 varying vec3 rest;
 """ + Living.LUMPS + """
 vec3 spun(vec3 v, float a) { return vec3(v.x*cos(a) - v.z*sin(a), v.y, v.x*sin(a) + v.z*cos(a)); }
@@ -386,8 +387,23 @@ float pit(vec3 p, float n) {
 }
 float high(vec3 g) { return 0.9*(lumps(g*2.1 + own, 6) - 0.48) + pits*(pit(g, 3.0) + 0.45*pit(g + 5.0, 8.0)); }
 void vertex() { rest = normalize(VERTEX); }
+// What a swarm has seen from close by (docs/SWARM_MK1.md): west to east, south to north.
+uniform sampler2D chart : filter_linear, repeat_disable, hint_default_black;
+uniform float charted = 0.0;
 void fragment() {
 	vec3 n = normalize(rest), g = spun(n, turned);
+	float known = 0.0, edge = 0.0, mesh = 0.0;
+	if (charted > 0.0) {
+		vec2 at = vec2(atan(-g.z, g.x)/6.2831853 + 0.5, asin(clamp(g.y, -1.0, 1.0))/3.1415927 + 0.5);
+		// Across the seam the last column meets the first.
+		float last = at.x*48.0 - 0.5; vec2 in_row = vec2(clamp(at.x, 0.5/48.0, 1.0 - 0.5/48.0), at.y);
+		float k = textureLod(chart, in_row, 0.0).r, w = last < 0.0 ? -last : max(last - 47.0, 0.0);
+		k = mix(k, textureLod(chart, vec2(last < 0.0 ? 1.0 - 0.5/48.0 : 0.5/48.0, at.y), 0.0).r, 0.5*w*2.0*step(0.0001, w));
+		k += 0.35*(lumps(g*9.0 + own, 3) - 0.48);
+		known = smoothstep(0.38, 0.56, k); edge = smoothstep(0.30, 0.46, k)*smoothstep(0.66, 0.48, k);
+		vec2 deg = at*vec2(360.0, 180.0), off = abs(fract(deg/15.0 + 0.5) - 0.5)*15.0;
+		mesh = max(smoothstep(0.34, 0.10, off.y), smoothstep(0.34, 0.10, off.x*max(0.05, sqrt(1.0 - g.y*g.y)))*step(abs(g.y), 0.97));
+	}
 	vec3 seen = normalize((inverse(MODEL_MATRIX)*vec4((INV_VIEW_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz, 1.0)).xyz - rest);
 	float up = dot(n, sun), h = high(g), rough = lumps(g*11.0 + own, 5) - 0.48;
 	float side = high(g + spun(sun - n*up, turned)*0.022);
@@ -401,6 +417,7 @@ void fragment() {
 	float a = abs(lumps(warp*2.3 + own*3.0, 4) - 0.47), b = abs(lumps(warp*4.7 - own, 3) - 0.44), web = lines*max(smoothstep(0.013, 0.003, a), 0.6*smoothstep(0.010, 0.002, b));
 	c = mix(c, line_c, web*0.8);
 	c = mix(c, mix(sea_c*3.5, sea_c, smoothstep(0.0, -0.06, h - level)), wet);
+	for (int k = 0; k < 3; k++) if (bloomed[k] > 0.0) c = mix(c, vec3(0.035, 0.20, 0.085), wet*0.85*smoothstep(bloomed[k], bloomed[k]*0.4, length(n - grown[k].xyz) + bloomed[k]*1.2*(rough + 0.6*(spot - 0.47))));
 	float ice = smoothstep(caps - 0.05, caps + 0.04, abs(n.y) + 0.14*(spot - 0.47)); c = mix(c, vec3(0.80, 0.84, 0.88)*(1.0 + 0.5*rough), ice);
 	vec3 sunny = mix(mix(vec3(1.0), air_c*1.2 + 0.25, air), vec3(1.0, 0.98, 0.95), smoothstep(-0.02, 0.32, up));
 	vec3 light = sunny*(1.55*pow(max(up, 0.0), 0.8) + 0.05*air*smoothstep(-0.12, 0.2, up));
@@ -410,10 +427,16 @@ void fragment() {
 	if (cloud > 0.0) {
 		vec3 w = spun(g, 0.25*sin(n.y*9.0) + 0.16*sin(clock*0.0006 + n.y*4.0)), q = w*vec3(3.4, 6.6, 3.4); q += 1.3*vec3(lump(w*3.0 + 5.0), lump(w*3.0 + 11.0), lump(w*3.0 + 1.0));
 		float l = lumps(q + own, 6), over = lumps(q + own + spun(sun, turned)*0.10, 4), thick = smoothstep(0.66 - 0.2*cloud, 0.80 - 0.2*cloud, l + 0.03*cos(n.y*9.5));
-		col *= 1.0 - 0.4*cloud*smoothstep(0.52, 0.68, over); col = mix(col, vec3(0.88)*light*clamp(1.0 - 2.6*(over - l), 0.55, 1.15), thick*0.9);
+		col *= 1.0 - 0.4*cloud*smoothstep(0.52, 0.68, over); col = mix(col, vec3(0.88)*light*clamp(1.0 - 2.6*(over - l), 0.55, 1.15), thick*0.9*(1.0 - 0.7*known));
 	}
 	float band = 0.94 + 0.06*sin(n.y*17.0 + 2.0*lump(g*3.0));
-	col = mix(col, air_c*light*band, veil);
+	col = mix(col, air_c*light*band, veil*(1.0 - 0.72*known));
+	if (charted > 0.0) {
+		// On the night side the map itself still shows, in lines of height.
+		float night = smoothstep(0.12, -0.12, up), rise = fract(h*9.0), line = smoothstep(0.10, 0.02, min(rise, 1.0 - rise));
+		col *= mix(0.62, 1.0, known);
+		col += charted*vec3(0.30, 0.62, 0.85)*(known*(0.055*mesh + night*(0.018 + 0.10*line)) + 0.16*edge);
+	}
 	float rim = 1.0 - max(dot(n, seen), 0.0);
 	col = mix(col, air_c*smoothstep(-0.16, 0.25, up)*(0.75 + 0.5*max(up, 0.0)), air*clamp(0.05 + 0.80*pow(rim, 2.6), 0.0, 0.92)*smoothstep(-0.2, 0.05, up));
 	ALBEDO = col;

@@ -39,15 +39,23 @@ inline FlightState own_beside_yard(const DrawingNumbers& n, double side_m, doubl
     return s;
 }
 inline constexpr double berth_side_m = 9.5, berth_side_more_m = 3.6, berth_over_m = 2.0, berth_over_more_m = 3.4;   // more: for each of its size
+struct BerthPlace { double side_m, up_m; };
+// A wide form needs more room than a line.
+inline BerthPlace own_berth_place(const ShipDrawing& d, const DrawingNumbers& n) {
+    BerthPlace p{berth_side_m + berth_side_more_m * d.size, berth_over_m + berth_over_more_m * d.size};
+    if (d.form != "line") { const double wide = own_shape(d, n).wide_m; p.side_m = std::max(p.side_m, berth_side_m - 2.0 + wide); p.up_m = std::max(p.up_m, berth_over_m + wide); }
+    return p;
+}
 inline FlightState own_in_berth(const ShipDrawing& d, const DrawingNumbers& n, double gas_kg) {
-    return own_beside_yard(n, berth_side_m + berth_side_more_m * d.size, berth_over_m + berth_over_more_m * d.size, gas_kg);
+    const auto p = own_berth_place(d, n);
+    return own_beside_yard(n, p.side_m, p.up_m, gas_kg);
 }
 // Where the tug puts them: in a row beyond the berth, in the order they were built.
 inline FlightState own_mooring(const std::vector<OwnShip>& all, std::size_t which) {
     double side = 36.0;
     for (std::size_t i = 0; i < which; ++i) side += 2.0 * all[i].shape.wide_m + 4.0;
     const auto& s = all[which];
-    return own_beside_yard(s.numbers, side + s.shape.wide_m, 2.0, s.at.gas_kg);
+    return own_beside_yard(s.numbers, side + s.shape.wide_m, s.drawing.form == "line" ? 2.0 : std::max(2.0, s.shape.wide_m - 4.0), s.at.gas_kg);
 }
 inline double own_tow_time_s(const std::vector<OwnShip>& all, std::size_t which) {
     const auto to = own_mooring(all, which); const auto& a = all[which].at.position_m;

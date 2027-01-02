@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Worlds round your sun (docs/NEW_WORLDS_MK1.md). Two pictures of the same piece of sky, one after
 ## the other: the stars stand still, and a world moves. Whoever finds the one that moved has found a
 ## place to go to. What is found stays on the chart, and from here the ship sets out.
+const Colony := preload("res://earned_eye/lost_colony_words.gd")
 const Look := preload("res://earned_eye/interface_theme.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const Notes := preload("res://earned_eye/new_world_notes.gd")
@@ -217,6 +218,8 @@ func _row(w: Dictionary) -> void:
 			down += 1 if s["down"] else 0
 		about = "%s. %s" % [Notes.KINDS[w["kind"]][0], "%d of %d notes, rovers at %d of 3 places" % [notes, 3*int(w["sites"][0]["most"]), down] if down > 0 else "You have not landed yet"]
 	_line(text, about + ".", Color(0.86, 0.88, 0.86))
+	if w.has("people"):
+		_line(text, "Your records name this world: there is a house on it, and it is awake." if w["people_woken"] else "%s names this world." % Colony.WORDS[w["people"]]["told"], Look.ICE)
 	var why := String(w["blocker"])
 	var iron := "" if int(info["aboard"]) > 0 else ", and %.0f kg of iron for a lander" % float(info["lander_iron_kg"])
 	_line(text, why + "." if why != "" else "%s on the way. %.0f kg of gas there and back%s." % [DockWorks.span(float(w["way_s"])), ceilf(float(w["need_gas_kg"])), iron], Look.AMBER if why != "" else Look.MUTED)

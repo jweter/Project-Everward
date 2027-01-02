@@ -14,7 +14,8 @@ All numbers are a versioned gameplay balance proposal (v1).
   last metres. Any flight key takes the controls back.
 - The stern has an eye of its own. While the halves come together the picture is that one, so
   the player sees their own probe from outside for the first time, coming in backwards.
-- Joined, a card says what this brings. **Q** changes between the two eyes, **G** lets go.
+- Joined, a card says what this brings. **Q** changes between the two eyes.
+  Nothing lets go again: a key that undoes the joint would undo progress ([No Lost Progress](NO_LOST_PROGRESS.md)).
 - It can be flown by hand as well: tail first, on the line, slow. The latches do not care who flew.
 
 ## Rules (`docking.hpp`)
@@ -26,7 +27,7 @@ All numbers are a versioned gameplay balance proposal (v1).
   They then draw the halves together, 4.70 m between the middles.
 - Joined, the petals the stern still has give up to 160 W, and the 90 kg of gas left in its tanks
   comes over at 3 kg/s, as far as there is room. That happens once.
-- Joined, the controls do nothing. Springs push the wreck off when it lets go.
+- Joined, the controls do nothing. The simulation can still let go (springs push the wreck off), but no key does.
 
 ## Saving in orbit (`orbit_v1`)
 

@@ -18,9 +18,9 @@ Not yet tried by a person. All numbers are a versioned gameplay balance proposal
 ## Rules (`ship_drawing.hpp`)
 - A drawing is a name, a size, up to 16 body parts from nose to stern, and parts on small collars. There are 21 kinds of parts.
 - All numbers follow from parts, places and size: length, mass, centre of mass, speed it can gain, push, time to turn round, power, heat, stores, and the metal and work it would take.
-- Size goes from 0.2 to 3. What fills a volume (metal, gas, stores, reactor) grows with its cube. What works through a surface (nozzles, panels, radiators) grows with its square. So a large ship needs more radiators and turns slowly.
+- Size goes from 0.1 to 3. Up to 0.3 a drawing can be made as a [swarm](SWARM_MK1.md). What fills a volume (metal, gas, stores, reactor) grows with its cube. What works through a surface (nozzles, panels, radiators) grows with its square. So a large ship needs more radiators and turns slowly.
 - A drawing with faults can still be kept: no computer, no engine, no gas, too little power, too much heat, and the like. It is a drawing, and the board says what it lacks. What is no drawing at all is refused: an unknown part, two parts on one collar, a part where it does not fit.
-- The ready-made ones have working names: Prime (15.8 m, like the probe), Extractor, Sentry, Sentinel, Verdant, Pelagic, Genesis, Horizon, and a small Scout.
+- The ready-made ones have working names: Prime (15.8 m, like the probe), Extractor, Sentry, Sentinel, Verdant, Pelagic, Genesis, Horizon, the four of the [other forms](SHIP_FORMS_MK1.md), and a small Scout.
 - The launcher can be drawn and weighs what it weighs. It does nothing yet.
 
 ## Building (`shipyard.hpp`, `dock_works.hpp`)
@@ -47,5 +47,5 @@ The yard in `orbit_v1` has gained an optional list `drawings`, at most twelve. I
 
 ## Known limits
 - A ship flies only round the home rock, and it has no work to do yet. It cannot be taken apart. The ship in the berth can still be flown through.
-- Every ship is a line, and every part has one make. The owner wants later ships to look nothing like the probe: the plan says how that gets room.
+- Ships can have [other forms than a line](SHIP_FORMS_MK1.md).
 - No controller support. Look and speed were checked with software rendering only, never on a real graphics card.

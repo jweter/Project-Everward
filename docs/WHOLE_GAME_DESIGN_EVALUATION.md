@@ -2,6 +2,59 @@
 
 **Review date:** 2027-01-01. **Scope:** every player-facing system family and every numbered roadmap phase (0–29), plus cross-phase and future platform work. **Owner direction:** evaluate everything already built and everything planned using the foundational game-design framework agreed on January 1. This is a design/experience assessment and living review index, not a new execution backlog, acceptance claim, release gate replacement, or authorization for new features.
 
+## Current scorecard and ranked list (2027-01-02)
+
+This section is the one to keep up to date. Where a ranked list further down differs, this one holds. It uses the Notion skill [Evaluate and improve game design](https://app.notion.com/p/4499eaf547fa810289fcc18e87ba8257) and covers main at 5c9041d, mostly the road from waking up to orbit. Life in space was not played for it.
+
+**Evidence.** An automatic player that reads only the NEXT card walked from the start to the stern in orbit: 270 steps. What Jeremy wrote while playing in December. Source and docs. Nobody has read the five books in full for this: it rests on essays by Koster and Swink, notes on Salen and Zimmerman, the list of Schell's first lenses, and a talk summary of Eyal. An automatic player cannot tell whether anything is fun.
+
+**What the walk showed.** In 158 of the 270 steps the card only says to watch. 65 of those are the drill bringing up 11.5 kg of rock in 23 passes, and 25 are wreckage being cut up. The walk looks every 20 game seconds and the game hurries such work twelvefold, so this is minutes of real time, not hours. But in none of it did the player have anything to do. No card offered two ways to go on.
+
+Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 compelling evidence, U not known.
+
+| Dimension | Score | Sure? | Why |
+| --- | --- | --- | --- |
+| Being this machine | 4 | medium | Senses are earned one by one. Jeremy: "each win is a felt upgrade". |
+| Choices that matter | 2 | medium | Engineering is free to roam, but the card never offers a choice. |
+| Knowing what to do and why | 3 | medium | The card alone leads to orbit. People still got lost in December. |
+| Learning a skill | 2 | medium | The most repeated work, drilling, asked for no skill. |
+| Risk and reward | 2 | medium | On the ground almost nothing can go better or worse than planned. |
+| Consequences that hold together | 4 | medium | Mass, energy and heat are conserved, and early finds are used later. |
+| Feel of the controls | 2 | low | Arm work gave no control. Driving and flying were not judged. |
+| Pace | 2 | medium | Jeremy, December 26: eight hours and not near flight. The road is shorter since; no person has timed it. |
+| Progress | 4 | medium | Upgrades change what the probe can do, and are celebrated. |
+| Variety and replay | U | | |
+| Wanting to go on | U | | |
+| Easy to read and use | 3 | low | Keys cannot be changed. Long cards were cut short (fixed here). |
+| Nothing gets lost | 3 | high | #774 closed the worst trap. #827 closed the others, merged with #825. Nobody has flown it by hand yet. |
+| Fun | U | | Only a person can say. |
+
+**Ranked list**
+
+| | What | Why it ranks here | Done when |
+| --- | --- | --- | --- |
+| 1 | No lost progress (#827, merged) | Losing an evening is worse than any dull minute | Jeremy flies once without a repeat |
+| 2 | The lost graphics device (#776) | It ends the game. Speed was improved in #778, #779 and #811, the crash was never reproduced | An evening on the Iris Xe laptop on Godot 4.8 without it |
+| 3 | [Hand on the drill](HAND_ON_THE_DRILL_MK1.md) (built) | A third of the steps to orbit are drilling and cutting | Jeremy uses E without being told to, and wants to |
+| 4 | Hunches: say what a test will show before it runs | Research is guessing and finding out, and the player does neither now | A right hunch gives something real, a wrong one costs nothing |
+| 5 | Two ways on at two points of the road | Choice | Both ways reach orbit, and differ in what they cost and give |
+| 6 | The same hand for cutting off dead hull and pouring metal | 38 more watching steps | As 3 |
+| 7 | Finds in the rock: a pocket of crystals now and then | Surprise | Never needed, never a reason to drill on for hours |
+| 8 | On loading a save: where you were and what comes next | Coming back after days | A card that one key closes |
+
+**Only Jeremy's own play can settle:** whether leaning on the drill feels good, whether the walk to orbit drags and where, whether the fanfares still please the tenth time, and whether one wants to go on after orbit.
+
+**The audit of the same day, further down, checked against main**
+
+| Finding | Now |
+| --- | --- |
+| Long NEXT cards widen the screen or lose text | Real, and small. With the game's own font, 1 of the 192 cards seen on parts of the plain and the workshop road was too wide, in a 960 pixel window only. At 1280 pixels, 39 had a line cut short whose full text was not on the button. Fixed by that audit's change. |
+| Progress lost by accident | Worst case fixed in #774, the rest in #827, merged with #825 |
+| Graphics device loss | Still open, see 2 |
+| Waking up to orbit not verified | Automatic players finish it on every change. No person has since December 27 |
+| Controls | The reports of December 27 were answered in #811. How they feel is not known |
+| Balance, automation, endless worlds | Not measured |
+
 ## Evidence boundary and baseline
 
 - Reviewed canonical GitHub main at [2a6c20e0](https://github.com/jweter/Project-Everward/commit/2a6c20e0a2e22442949ee5cda82c7f41f70210db) (full SHA `2a6c20e0a2e22442949ee5cda82c7f41f70210db`), including the [complete tracked tree](https://api.github.com/repos/jweter/Project-Everward/git/trees/2a6c20e0a2e22442949ee5cda82c7f41f70210db?recursive=1): 1,737 tracked files, 251 top-level design/status markdowns under docs, 109 native simulation headers, 282 Godot world-spike GDScript files, 72 Genesis design/slice markdowns, and 346 test-named C++/GDScript/Python files (filename inventory, not test count). Group related files into player outcomes; this is not a line-by-line code, asset, security or usability audit.
@@ -174,3 +227,38 @@ At the whole-game level, update the corresponding family/phase row when new evid
 **Near-term recommendation:** first re-evaluate the actual end-to-end recovery journey on an admitted exact-main candidate with CHAOS normal/novice/rebel and the existing remediation registry. Resolve the highest evidenced actionable blocker or clarity/physical feel problem under the current issue queue. Next verify surface→orbit→dock/operations center→successor as a coherent, joyful journey before breadth. Keep the owner's safe stopping and legitimate exploration/automation choices intact. Later phases are reviewed as design hypotheses now, and evaluated again with working evidence as they are reached.
 
 **Bottom line:** Everward's distinctive design strength is learning through a vulnerable body, then using earned engineering and automation to become something greater. Its chief risk is scope/complexity outrunning felt, understandable, reliably playable progress. Deepen and verify that experience at every scale instead of treating more systems as better game design.
+
+
+## 2027-01-02 — ten-perspective baseline refresh and first verified improvement
+
+**Scope and method.** This refresh applies the owner-approved ten-book Evaluate and Improve Game Design workflow to the existing 24 gameplay-family rows, 30 phases (0–29), and all expansion lanes above; it supplements the eight-lens historical matrix rather than overwriting it or adding a parallel backlog. Review mode: static design/source and previous reported playtest evidence, plus a bounded fresh Godot UI regression. Reference materials are authorized public descriptions and the existing reading plan, not full books. Additional perspectives: Celia Hodent, *The Gamer's Brain* (perception, attention, recognition and mental models); Tracy Fullerton, *Game Design Workshop* (experience hypotheses, prototyping and observation); Ernest Adams/Joris Dormans, *Game Mechanics: Advanced Game Design* (flows, feedback, dependencies and emergence); Ian Schreiber/Brenda Romero, *Game Balance* (comparative strategies, economy and pacing); Robert Nystrom, *Game Programming Patterns* (maintainable, testable simulation and UI seams). Retain Schell, Koster, Salen/Zimmerman, Swink, Eyal and the ethical voluntary-play constraints. Evaluate implementation quality separately from subjective enjoyment.
+
+**Exact baseline:** [5c9041db](https://github.com/jweter/Project-Everward/commit/5c9041db41c9ce14acd198439b2e9c12212cca5d), #822 merged. Tracked tree 2,079 entries including directories (not file count). Compare since previous baseline: 24 commits, 268 changed files reported by GitHub. Main check snapshot at review: 19 runs, nine success, four skipped, six in progress; not an all-green claim. 32 open issues returned (including historical Unreal and mobile work); five open PRs #823–827. #809 upgraded official Godot and CI to 4.8; earlier 4.3 references in historical plans are stale, not instructions to revert. On Azathoth the active checkout remains clean at 1058f0bab5372f2d59cfd3de007bbfeb5bbbcfc1, 189 commits behind its recorded origin/main; no exact-current executable or admitted runtime proven. Human control enabled; no laptop gameplay, saves, update, installation or owner control changes. Local cloud Godot 4.8 stable is used only for the isolated component regression below. No current whole-game visual/fun scores are inferred.
+
+### Reconcile every new player-facing lane with the previous family/phase audit
+
+| Family / phases | Current evidence and strength | Highest unresolved experience hypothesis / verification |
+|---|---|---|
+| Opening, guidance, power, motion, lab, mining, inventory and repair (2,9,22–25) | #800 urgent hints, #801 earned material search, #811 owner-report fixes merged. Existing Dec 19/25/27 reports cover these linked families; no fresh full-route play. | P0: retest earlier remediation, no coaching, exact quantities, meaningful research/evidence, useful repeat harvest and actual contact. #769–771, #777; independently measure blocked/click counts, fresh/resume and UI legibility. See targeted #771 guidance regression below. |
+| Surface exploration, worker tools, automation, software, sound/visuals, save/control (2–4,9–10,22–25) | Prior source and playtest history remain; new dock remote surface control documented. | P0/P1: distinguish mastered repetitive work from worthwhile decisions; no retesting known nodes, trustworthy controls and recovery. GPU-loss #776 remains open; do not assume #811 resolves it. Test graphics tiers, input context, failure, repeat harvest, drift, work throughput, time and save continuity. |
+| Launch, free flight, orbit-to-dock, haulers and persistent progress (3–4,9) | Prior bounded route, controls and save evidence; open #827 specifically proposes milestone autosaves, join/weld idempotence and dry-tank tow. | P0: do not duplicate active #827; exact-head negative-input, storage, save/restore, no accidental rollback, tow and genuine recovery validation. No owner retest request. |
+| Orbital fleet, command chain and remote operations (3–4,8,10) | #803, #807, #808, #810 merged. [OPS-03](expansion/OPS_03_COMMUNICATIONS.md) native acceptance/readback and bounded ledger; its checkpoint DTO is not durable save integration. [Control center](CONTROL_CENTER_MK1.md) provides existing worker/Fleet access. | P1: compare direct and delayed commands, timestamps, uncertain on restore, no duplicate dispatch, target identity and actual native receipts; do not infer unrestricted communications. #772 and OPS lane. |
+| Station/industrial economy, automation and megastructures (4–5,16,19) | #810 center with five incremental programs; #815 configurable six-place module boom; #819 observatory and collectors. All v1 tuning; manual or autonomous tug. #823 star swarm/build list pending (do not claim or duplicate). | P1: compare foundry/lab/hangar plans, iron/heavy metal/energy sources and sinks, queue and tug time, stock/reserve and return, program scaling and capped module expansion. Diminishing returns/cost growth must create new options rather than waiting; measure a reproducible long-duration demand loop. |
+| Shipyard, drawing, design, own flight, replication/lineage (5–7,12,19) | #812 eight physical industrial parts, #816 drawing/undo/validation, #820 fly own designed craft; #824 swarm/forms/refit/history pending. [Shipyard](SHIPYARD_MK1.md), [design](SHIP_DESIGN_MK1.md). | P1: compare two valid ships on matched task and course, cost, speed, payload, control and actual changes per part; denied blueprint cannot consume stock; component revisions/old hull/history/transfer persist. #775, SHP lane. No evidence of truly unlimited families or titan scale. |
+| Scientific survey, procedural worlds, astronomy and return (3,7,11,15,19–20) | #805 native deterministic astronomical catalog, #806 inspectable survey, #817 eight discoverable home-star worlds with three landing choices. [New Worlds](NEW_WORLDS_MK1.md) reports native/automated/software-render proof, no human GPU test. | P1: find genuinely distinct questions and materials, compare sensor/time/route tradeoffs, revisit persistent modifications. Finite Mk I selection is a bounded prototype, not proof of endless generation. Test seed repeatability, scale/memory and meaningful variation before unbounded expansion. |
+| Life/ecology, research and voluntary restoration (7,11,15,17,20) | #821 [Growing](GROWING_MK1.md): learned seeds, three spaced lifeless samples, succession, mixed forests, continuing away; #825 ocean ecology pending. | P1/P2: compare monoculture/mixed forest and resource flows across matched climate/seed; distinguish ecology from repetitive planting, retain uncertainty, return and pause. Balance actual succession and time acceleration; do not treat automated forest as human enjoyment. |
+| Old wrecks, civilizations, other intelligence and conflict (17–18) | #818 [Old Wrecks](OLD_WRECKS_MK1.md) optional conflicting accounts; #822 [Floating Ring](FLOATING_RING_MK1.md) evidence unlock, 1.3× thrust, thermal drop and original engine fallback; #826 colonies pending. | P1/P2: verify optional evidence paths and accessibility of sound/light, observation vs conjecture, meaningful choice rather than compulsory checklist. Compare thrust/energy/temperature and recovery vs unmodified engine, no domination by one solution. Alien society and conflict remain broader plans. |
+| Achievements, accessibility, settings, co-op, later release and platform work (13–14,18,20–29) | No new acceptance of earlier rows; prior proofs/unknowns remain. #813 and #814 add design/canon, not runtime. | P1 for active UI/controls; P2+ for future phase-specific experiments. Measure player comprehension, voluntary choice, assist parity, low graphics, input accessibility, long-play stability, consent and separate platform gates. No ending or compulsory attendance. |
+| CHAOS and production quality (all) | #797–798 historical integrated normal/novice/rebel infrastructure; no fresh complete journey on current main. | P0: admitted exact-head full native/Godot evidence, matched routes, rendered geometry/frame-time and genuine human subjective evidence separately. Do not equate tests with release. |
+
+### Diagnostic baseline (scores only for observable scoped facts)
+
+Rubric 1 broken, 2 substantial friction, 3 functioning/improvable, 4 strong evidence, 5 compelling evidence; U unverified. Scope and confidence matter: the old human observations are historical, not current player scores. Current direct baseline guidance component clarity/learnability **2/5 (high for reproduced fixture only)**: 4 of 21 assertions fail below. Current whole-campaign fun, embodiment, agency, progression, learning, challenge/risk, economy balance, game feel, pacing, visual/audio/sensory accessibility, reliability, persistence, long-run scalability and voluntary desire to continue **U** pending current matched tests and/or human evidence. Game-design concept strength is supported by source and owner intent (earned capability and optional deeper discovery), not a numerical score. Historical evidence establishes onboarding, mining, materials, orbit/return and GPU friction; preserve all current issue dispositions until independent evidence closes them. Static source and claimed automated tests establish availability/contract hypotheses, not human outcomes. Engineering evidence: source/CI evidence above, current complete CI unknown; technical debt includes prototype caps, provisional balance values, and stale local build. Avoid averaging any score into fun or release readiness.
+
+### First eligible remediation (existing #771/#777 family, not a new issue)
+
+**Finding:** compact NEXT UI can omit the full meaning of its displayed-but-ellipsized supporting line from the button tooltip, and multi-stop final instructions can force horizontal overflow instead of wrapping. Source `earned_eye/guidance_card.gd` and `purpose_guidance.gd` (produces GOAL/NEED/NEXT/BLOCKED). This creates accidental cognitive load and blocks discovery of the action, not intentional scientific difficulty. High priority within guidance lane: Schell/Hodent/Swink clarity and feedback; Fullerton hypothesis; Nystrom small presentation-only change preserving native truth. Compare doing nothing (leaves hidden context) or shrinking/truncating action (loses readability) versus preserving full tooltip and wrapping the long final stop. Proposed/implemented scoped change: no new prerequisites, commands, inventory, goals, save fields, or engine behavior. The existing test is already in the Godot parity workflow; no CI gate change. Open PRs #823–827 had no file overlap with the card, test or this audit at inspection. P0 #827 and #776 remain higher-impact unresolved lanes and are not silently displaced by the smallest independently eligible fix.
+
+**Actual isolated test:** official Godot 4.8 stable 6b1d9928d, headless, exact baseline scripts (guidance, theme, icons, existing test) in an isolated minimal project. GitHub binary fetch for tracked lettering.surf was unavailable, so a local DejaVu Sans font was substituted in the test fixture only; no font/asset is committed. Expanded `guidance_card_order_test.gd`: baseline 17/21, four failures (full tooltip, final wrap, card widens beyond 480 px, single-line instruction); candidate 21/21, zero failures. Existing 14 checks retained. Actual layout at test width, not full scene, actual lettering, rendered visual acceptance or human comprehension. Candidate supports full purpose in brief tooltip, long last action wraps and stays inside card. Re-run canonical parity with actual font, fresh/resumed novice route, full screens and actual target settings; no numerical enjoyment gain asserted. This is a verified component-level improvement, not whole-game readiness.
+
+**Next milestone:** reconcile #827 no-lost-progress evidence and #776 device loss; exact-current fresh/novice/rebel recovery → orbital station → meaningful successor/return, then compare design and resource choices before additional breadth. Run only in an admitted isolated environment, without touching owner saves, release pins, owner controls, schedules or paid work. Keep this existing ROADMAP-linked review and the existing issue/PR lanes as the single tracking mechanism.
