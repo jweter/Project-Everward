@@ -114,6 +114,14 @@ func visit(who: String) -> void:
 		until(func(): return float(house()["hear"][e]) >= 1.0, 8.0, "end %d is listened at, from %.1f m" % [e, far_from(c["ends"][e])])
 		check(view.guide.line() in [Words.WORDS[who]["hears"], Words.WORDS[who]["dead"], Words.WORDS[who]["beat"], "It begins again.", "Silence, where a number should be."], "the line says what is heard: " + view.guide.line())
 	check(house()["talking"] and "three numbers" in next(), "the living one talks: " + next())
+	# A knock is heard, at any frame rate, and it sounds unlike theirs.
+	var built: Node3D = view.land.house
+	for rate: float in [20.0, 60.0, 144.0]:
+		built.voice.stop()
+		built.voice.pitch_scale = 1.0
+		built.tap()
+		built.follow(house(), true, 1.0/rate)
+		check(built.voice.playing and not is_equal_approx(built.voice.pitch_scale, 1.0), "the player's own %s sounds at %.0f frames a second" % [Words.WORDS[who]["one"], rate])
 	again("while it talks")
 	wait(2.0)
 	keep(who + "-talks")

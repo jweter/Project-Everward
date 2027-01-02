@@ -63,6 +63,7 @@ var vein: ShaderMaterial
 var wake := -1.0                  # 0 dead, 1 awake; below 0: not known yet
 var clock := 0.0
 var flash := 0.0                  # the player's own lamp or knock: 1 just given
+var tapped := false               # and not heard yet
 var beat_was := false
 var ground: Callable              # height at a place of the world
 
@@ -336,8 +337,7 @@ func _end(at: Vector3) -> void:
 
 func tap() -> void:
 	flash = 1.0
-	if voice.is_inside_tree():
-		voice.pitch_scale = 1.35 if grown else 0.75
+	tapped = true
 
 ## now: what get_new_worlds says of this house.
 func follow(now: Dictionary, loud: bool, delta: float) -> void:
@@ -375,8 +375,9 @@ func follow(now: Dictionary, loud: bool, delta: float) -> void:
 	vein.set_shader_parameter("wake", slow)
 	vein.set_shader_parameter("clock", fposmod(clock, 3600.0))
 	inside.light_energy = (2.6 if grown else 3.2)*breath
-	if loud and (on and not beat_was or flash > 0.99):
-		voice.pitch_scale = (1.35 if grown else 0.75) if flash > 0.99 else 1.0
+	if loud and (tapped or on and not beat_was):
+		voice.pitch_scale = (1.35 if grown else 0.75) if tapped else 1.0
 		voice.volume_db = -5.0
 		voice.play()
+	tapped = false
 	beat_was = on
