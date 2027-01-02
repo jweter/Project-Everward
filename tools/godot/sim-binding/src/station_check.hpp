@@ -35,12 +35,23 @@ inline void check_station(const std::string& mended) {
     assert(b.fly_tug() && b.advance_ticks(4000000) && b.load_json(b.save_json()) && !b.tug());
     b.keep_station(true); assert(b.send_tug() && !b.send_tug()); assert(b.advance_ticks(100000000)); twice(b.save_json());
     run(b, [&] {return b.works().station.modules.size() == 1;}, 100);
+    // A sun station: its mirrors are made, save at every stage, and their light goes where it is sent.
+    assert(!s.spin_collectors(true) && !s.send_light("dig"));
+    run(s, [&] {return s.make_blocker("center").empty();}, 8000); assert(s.make_at_dock("center")); run(s, [&] {return s.works().center.level == 2;}, 400);
+    run(s, [&] {return s.make_blocker("receiver").empty();}, 8000); assert(s.make_at_dock("receiver")); run(s, [&] {return s.works().station.adrift == 4;}, 400);
+    assert(s.send_tug()); run(s, [&] {return s.works().station.count(4) == 1;}, 200);
+    assert(s.spin_collectors(true) && !s.send_light("moon") && s.send_light("build")); twice(s.save_json());
+    run(s, [&] {return s.works().station.spin_s > 0.0;}, 8000); twice(s.save_json());
+    run(s, [&] {return s.works().station.collectors == 2;}, 8000); twice(s.save_json());
+    const double dug = s.dig_now().kgps; assert(s.send_light("dig") && std::abs(s.dig_now().kgps / dug - 1.0 - 2.0 * collector_gain) < 1e-9);
     const std::string whole = s.save_json();
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 5; ++k) {
         auto g = deserialize_save_game(whole); auto& t = g.probes[0].orbit->works.station;
-        if (k == 0) t.modules = {0, 0};
+        if (k == 0) t.modules = {0, 4, 4};
         if (k == 1) t.foundry_kg = 5000.0;
         if (k == 2) t.adrift = 1;
+        if (k == 3) t.collectors = 13;
+        if (k == 4) t.spin_s = collector_make_s;
         SimCore bad;
         if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "STATION forged %d was accepted\n", k); std::abort();}
     }

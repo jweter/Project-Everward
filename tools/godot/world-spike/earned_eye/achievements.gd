@@ -36,7 +36,7 @@ const CAST := {
 const PROGRAMS := {"dig":["Better digging", "More ice and iron come up, every hour from now on."], "build":["Better building", "The dock makes everything sooner."],
 	"freight":["Better flying", "Every trip is shorter now."], "stores":["Deeper stores", "The dock has room for more."], "study":["Better thinking", "The next ideas come faster."]}
 ## What hangs on the station's boom (docs/STATION_MODULES_MK1.md).
-const MODULES := {"foundry":["Foundry", "Every load of plain rock now has a little heavy metal in it."], "laboratory":["Laboratory", "The control center thinks faster now."], "hangar":["Hangar", "There is room for two more freighters."]}
+const MODULES := {"foundry":["Foundry", "Every load of plain rock now has a little heavy metal in it."], "laboratory":["Laboratory", "The control center thinks faster now."], "hangar":["Hangar", "There is room for two more freighters."], "observatory":["Observatory", "You see the sky far better now."], "receiver":["Sun station", "It makes mirrors, and they send you the light of your star."]}
 ## The heavy ship, part by part (docs/SHIPYARD_MK1.md).
 const YARD := {
 	"spine":["The ship's spine", "There is a keel in the sky, and it is yours."],
@@ -48,7 +48,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "child", "body", "new-ground", "old-wrecks", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "child", "body", "new-ground", "old-wrecks", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -154,7 +154,9 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 		if YARD.has(p["id"]):
 			add(out, "yard-" + String(p["id"]), 1 if p["on"] else 0, YARD[p["id"]][0], YARD[p["id"]][1], "", "Ship", "%d of 8 parts" % int(yard.get("count", 0)))
 	var berth: Dictionary = sim.get_berth() if sim.has_method("get_berth") else {}
-	add(out, "yard-own", 1 if berth.get("ready", false) else 0, String(berth["drawing"]["name"]) if berth.get("ready", false) else "A ship of your own", "You drew it. Now it is real.")
+	var flown: Array = sim.get_own_ships() if sim.has_method("get_own_ships") else []
+	var own := flown.size() + (1 if berth.get("ready", false) else 0)
+	add(out, "yard-own", own, String((berth if berth.get("ready", false) else flown[-1])["drawing"]["name"]) if own > 0 else "A ship of your own", "You drew it. Now it is real.")
 	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
 	var center: Dictionary = works.get("center", {})
 	var level := int(center.get("level", 0))
@@ -163,6 +165,10 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	for m in MODULES:
 		var n := placed.count(m)
 		add(out, "module-" + m, n, many(MODULES[m][0], n), MODULES[m][1])
+	# The first mirror, and then every time a sun station has all it can take.
+	var light: Dictionary = works.get("station", {}).get("sun", {})
+	var mirrors := int(light.get("collectors", 0))
+	add(out, "mirrors", 0 if mirrors == 0 else 1 + mirrors/int(light["each"]), "First light" if mirrors < int(light.get("each", 12)) else "%d mirrors round your station" % mirrors, "A little more of your star works for you.")
 	for p in center.get("programs", []):
 		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])
 	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}

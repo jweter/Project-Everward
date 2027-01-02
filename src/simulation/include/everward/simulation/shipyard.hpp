@@ -3,6 +3,7 @@
 //
 // Behind the dock a builder bot puts together a ship far larger than the probe, one module at a
 // time. The player says what comes next. Every module works for the dock from the day it is on.
+#include "everward/simulation/own_ship.hpp"
 #include "everward/simulation/ship_drawing.hpp"
 #include <algorithm>
 #include <array>
@@ -55,6 +56,8 @@ inline bool berth_valid(const Berth& b) {
 struct Shipyard {
     bool bot{};
     std::optional<Berth> berth;
+    std::vector<OwnShip> ships;          // out of the berth, in the order they left it (own_flight.hpp)
+    double tanked_kg{};                  // gas the dock has put into them, ever
     std::array<bool, yard_modules> on{};
     int next{yard_none};             // the player's order; it waits for its metal
     int making{yard_none};           // paid for, and being built
@@ -74,10 +77,11 @@ struct Shipyard {
         for (std::size_t i = 0; i < yard_modules; ++i) if (on[i] || (begun && making == static_cast<int>(i))) x += f(yard_plan[i]);
         return x;
     }
-    [[nodiscard]] double cost_iron_kg() const { return sum(yard_bot_iron_kg, true, [](const auto& m) { return m.iron_kg; }) + (berth ? berth->iron_kg * berth->share() : 0.0); }
-    [[nodiscard]] double cost_heavy_kg() const { return sum(yard_bot_heavy_kg, true, [](const auto& m) { return m.heavy_kg; }) + (berth ? berth->heavy_kg * berth->share() : 0.0); }
+    template <class F> [[nodiscard]] double of_ships(F&& f) const { double x = 0.0; for (const auto& s : ships) x += f(s.numbers); return x; }
+    [[nodiscard]] double cost_iron_kg() const { return of_ships([](const auto& n) { return n.iron_kg; }) + sum(yard_bot_iron_kg, true, [](const auto& m) { return m.iron_kg; }) + (berth ? berth->iron_kg * berth->share() : 0.0); }
+    [[nodiscard]] double cost_heavy_kg() const { return of_ships([](const auto& n) { return n.heavy_kg; }) + sum(yard_bot_heavy_kg, true, [](const auto& m) { return m.heavy_kg; }) + (berth ? berth->heavy_kg * berth->share() : 0.0); }
     // The least time all of it can have taken: what a save is held to.
-    [[nodiscard]] double least_s() const { return make_s + sum(yard_bot_s, false, [](const auto& m) { return m.make_s; }) + (berth ? berth->done_s : 0.0); }
+    [[nodiscard]] double least_s() const { return of_ships([](const auto& n) { return n.work_s; }) + make_s + sum(yard_bot_s, false, [](const auto& m) { return m.make_s; }) + (berth ? berth->done_s : 0.0); }
     // The bot has one pair of hands: what the player ordered for the heavy ship goes first.
     [[nodiscard]] bool berth_busy() const { return bot && berth && !berth->ready() && making == yard_none && next == yard_none; }
 };
@@ -111,9 +115,13 @@ inline bool yard_valid(const Shipyard& y, bool hall) {
     if (y.next < yard_bot || y.next >= most || y.making < yard_bot || y.making >= most || !std::isfinite(y.make_s) || y.make_s < 0.0) return false;
     if (y.making == yard_none ? y.make_s != 0.0 : y.has(y.making) || y.make_s >= yard_make_s(y.making)) return false;
     if (!hall && !y.plain()) return false;
-    if (!y.bot && (y.count() > 0 || y.making >= 0 || !y.drawings.empty() || y.berth)) return false;
+    if (!y.bot && (y.count() > 0 || y.making >= 0 || !y.drawings.empty() || y.berth || !y.ships.empty())) return false;
     if (y.berth && !berth_valid(*y.berth)) return false;
     if (!drawings_valid(y.drawings)) return false;
+    if (y.ships.size() > own_ships_most || !std::isfinite(y.tanked_kg) || y.tanked_kg < 0.0) return false;
+    double aboard = 0.0;
+    for (const auto& s : y.ships) { if (!own_ship_valid(s)) return false; aboard += s.at.gas_kg; }
+    if (aboard > y.tanked_kg + 1e-6) return false;             // their gas came from somewhere
     // On only after what it needs was on.
     for (int i = 0; i < most; ++i) if (y.paid(i) && yard_plan[static_cast<std::size_t>(i)].needs != yard_none && !y.has(yard_plan[static_cast<std::size_t>(i)].needs)) return false;
     return y.next == yard_none || yard_blocker(y, hall, y.next).empty();

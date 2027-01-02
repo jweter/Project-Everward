@@ -95,6 +95,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
     ClassDB::bind_method(D_METHOD("study_program","id"),&EverwardSim::study_program);
     ClassDB::bind_method(D_METHOD("keep_studying","on"),&EverwardSim::keep_studying);
+    ClassDB::bind_method(D_METHOD("spin_collectors","on"),&EverwardSim::spin_collectors);
+    ClassDB::bind_method(D_METHOD("send_light","job"),&EverwardSim::send_light);
     ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
     ClassDB::bind_method(D_METHOD("fly_tug"),&EverwardSim::fly_tug);
     ClassDB::bind_method(D_METHOD("steer_tug","along","across","out"),&EverwardSim::steer_tug);
@@ -114,6 +116,15 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_ship_blocker", "name"), &EverwardSim::get_ship_blocker);
     ClassDB::bind_method(D_METHOD("begin_ship", "name"), &EverwardSim::begin_ship);
     ClassDB::bind_method(D_METHOD("call_off_ship"), &EverwardSim::call_off_ship);
+    ClassDB::bind_method(D_METHOD("get_own_ships"), &EverwardSim::get_own_ships);
+    ClassDB::bind_method(D_METHOD("get_own_wheel"), &EverwardSim::get_own_wheel);
+    ClassDB::bind_method(D_METHOD("get_own_ship_blocker", "which"), &EverwardSim::get_own_ship_blocker);
+    ClassDB::bind_method(D_METHOD("fly_own_ship", "which"), &EverwardSim::fly_own_ship);
+    ClassDB::bind_method(D_METHOD("steer_own_ship", "push", "turn", "brake"), &EverwardSim::steer_own_ship);
+    ClassDB::bind_method(D_METHOD("let_go_own_ship"), &EverwardSim::let_go_own_ship);
+    ClassDB::bind_method(D_METHOD("tow_own_ship", "which"), &EverwardSim::tow_own_ship);
+    ClassDB::bind_method(D_METHOD("fill_own_ship"), &EverwardSim::fill_own_ship);
+    ClassDB::bind_method(D_METHOD("start_trial", "on"), &EverwardSim::start_trial);
     ClassDB::bind_method(D_METHOD("get_berth"), &EverwardSim::get_berth);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
@@ -2756,13 +2767,54 @@ bool EverwardSim::call_off_ship() { return core_.call_off_ship(); }
 Dictionary EverwardSim::get_berth() const {
     Dictionary d; const auto& b = core_.works().yard.berth;
     if (!b) return d;
-    d["drawing"] = drawing_out(b->drawing); d["share"] = b->share(); d["ready"] = b->ready(); d["left_s"] = b->work_s - b->done_s;
+    d["drawing"] = drawing_out(b->drawing); d["share"] = b->share(); d["ready"] = b->ready(); d["fly_blocker"] = String::utf8(core_.own_ship_blocker(-1).c_str()); d["left_s"] = b->work_s - b->done_s;
     d["iron_kg"] = b->iron_kg; d["heavy_kg"] = b->heavy_kg; d["waits_for"] = String::utf8(core_.berth_waits_for().c_str());
     return d;
 }
+// The player's own ships, out of their berth. centre_m: the middle of the ship's length, where it is drawn.
+Array EverwardSim::get_own_ships() const {
+    using namespace everward::simulation;
+    Array out; const auto& all = core_.works().yard.ships;
+    const auto three = [](const Way& v) { return Vector3(v[0], v[1], v[2]); };
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const auto& s = all[i]; const auto at = own_now(all, i);
+        Dictionary d; d["drawing"] = drawing_out(s.drawing); d["attitude"] = Quaternion(at.attitude[1], at.attitude[2], at.attitude[3], at.attitude[0]);
+        auto c = flight_to_world(at.attitude, {s.numbers.middle_m - 0.5 * s.numbers.long_m, 0.0, 0.0});
+        for (std::size_t k = 0; k < 3; ++k) c[k] += at.position_m[k];
+        d["centre_m"] = three(c); d["position_m"] = three(at.position_m); d["velocity_mps"] = three(at.velocity_mps); d["rate_rps"] = three(at.rate_rps);
+        d["gas_kg"] = at.gas_kg; d["tank_kg"] = s.numbers.gas_kg; d["long_m"] = s.numbers.long_m; d["wide_m"] = s.shape.wide_m; d["still"] = s.still() && !s.towed();
+        d["far_m"] = own_apart_m(at.position_m, rock_centre_m); d["tow_left_s"] = s.towed() ? std::max(0.0, own_tow_time_s(all, i) - s.tow_s) : 0.0; d["towed"] = s.towed();
+        d["best_s"] = s.best_s; d["near_hoses"] = core_.own_near_hoses(i); d["blocker"] = String::utf8(core_.own_ship_blocker(static_cast<int>(i)).c_str());
+        out.push_back(d);
+    }
+    return out;
+}
+// Empty while nobody flies one of them.
+Dictionary EverwardSim::get_own_wheel() const {
+    using namespace everward::simulation;
+    Dictionary d; const auto& w = core_.own_wheel();
+    if (!w) return d;
+    const auto& s = core_.works().yard.ships[w->which];
+    const auto three = [](const Way& v) { return Vector3(v[0], v[1], v[2]); };
+    d["which"] = static_cast<int64_t>(w->which); d["gate"] = w->gate; d["passed"] = w->passed; d["gates"] = trial_gates; d["trial_s"] = w->trial_s; d["last_s"] = w->last_s;
+    d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_apart_m(s.at.position_m, rock_centre_m) > own_signal_m; d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
+    PackedVector3Array at, way;
+    for (int i = 0; i < trial_gates; ++i) { at.push_back(three(trial_gate_m(i))); way.push_back(three(trial_way(i))); }
+    d["gate_m"] = at; d["gate_way"] = way; d["gate_r_m"] = trial_gate_r_m(s);
+    return d;
+}
+String EverwardSim::get_own_ship_blocker(int64_t which) const { return String::utf8(core_.own_ship_blocker(static_cast<int>(std::clamp<int64_t>(which, -2, 1000))).c_str()); }
+bool EverwardSim::fly_own_ship(int64_t which) { return which >= -1 && which < 1000 && core_.fly_own_ship(static_cast<int>(which)); }
+bool EverwardSim::steer_own_ship(const Vector3& push, const Vector3& turn, bool brake) { return core_.steer_own_ship({{push.x, push.y, push.z}, {turn.x, turn.y, turn.z}, brake}); }
+bool EverwardSim::let_go_own_ship() { return core_.let_go_own_ship(); }
+bool EverwardSim::tow_own_ship(int64_t which) { return which >= 0 && which < 1000 && core_.tow_own_ship(static_cast<int>(which)); }
+double EverwardSim::fill_own_ship() { return core_.fill_own_ship(); }
+bool EverwardSim::start_trial(bool on) { return core_.start_trial(on); }
 bool EverwardSim::drop_drawing(const String& name) { return core_.drop_drawing(name.utf8().get_data()); }
 bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
 bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
+bool EverwardSim::spin_collectors(bool on) { return core_.spin_collectors(on); }
+bool EverwardSim::send_light(const String& job) { return core_.send_light(job.utf8().get_data()); }
 bool EverwardSim::send_tug() { return core_.send_tug(); }
 bool EverwardSim::fly_tug() { return core_.fly_tug(); }
 bool EverwardSim::steer_tug(int along, int across, int out) { return core_.steer_tug(along, across, out); }
@@ -2840,7 +2892,13 @@ Dictionary EverwardSim::get_works() const {
         q["modules"] = modules; q["adrift"] = name(t.adrift); q["tow_share"] = t.tow_s < 0.0 ? -1.0 : t.tow_s / module_tow_s; q["tow_s"] = module_tow_s;
         q["places"] = station_places(w.center.level); q["places_most"] = station_places_most; q["blockers"] = blockers;
         q["iron_kg"] = module_iron_at_kg(t.out() + 1); q["heavy_kg"] = module_heavy_kg; q["make_s"] = module_make_s / works_pace(w);
-        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["berths"] = static_cast<int64_t>(hangar_berths);
+        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["sky_share"] = t.sky_share(); q["berths"] = static_cast<int64_t>(hangar_berths);
+        Dictionary sun;
+        sun["receivers"] = t.count(4); sun["collectors"] = t.collectors; sun["most"] = t.collectors_most(); sun["each"] = collectors_each; sun["spinning"] = t.spinning;
+        sun["share"] = t.spin_s < 0.0 ? -1.0 : t.spin_s / collector_make_s; sun["make_s"] = collector_make_s / std::max(1, t.count(4)); sun["iron_kg"] = collector_iron_kg;
+        sun["job"] = String(std::string(light_jobs[static_cast<std::size_t>(t.light)]).c_str()); sun["gain"] = t.light_most() - 1.0; sun["each_gain"] = collector_gain;
+        sun["watts"] = collector_w * t.collectors; sun["star_share"] = collector_star_share * t.collectors; sun["blocker"] = String::utf8(core_.collectors_blocker().c_str());
+        q["sun"] = sun;
         d["station"] = q;
     }
     const double quick = w.center.freight_gain();   // so that what is shown is real time

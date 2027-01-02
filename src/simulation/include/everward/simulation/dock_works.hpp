@@ -146,10 +146,10 @@ struct DockWorks {
              + (factory.built || making == "factory" ? factory_iron_kg : 0.0) + silo_iron_kg * (silos + (making == "silo"))
              + (family.ear || making == "ear" ? ear_iron_kg : 0.0)
              + yard.cost_iron_kg()
-             + center_iron_total_kg(center_paid()) + program_iron_kg * center.paid_steps() + module_iron_total_kg(modules_paid())
+             + center_iron_total_kg(center_paid()) + program_iron_kg * center.paid_steps() + module_iron_total_kg(modules_paid()) + collector_iron_kg * station.collectors_paid()
              + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
     }
-    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0) + successor_gas_kg * gone_before() + program_gas_kg * center.paid_steps(); }
+    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0) + successor_gas_kg * gone_before() + program_gas_kg * center.paid_steps() + yard.tanked_kg; }
     // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
         double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0) - (factory.built || making == "factory" ? factory_heavy_kg : 0.0);
@@ -160,7 +160,8 @@ struct DockWorks {
         return std::abs(kg) < 1e-9 ? 0.0 : kg;
     }
     [[nodiscard]] std::size_t freighters_most() const { return (factory.built ? fleet_most : freighter_most) + hangar_berths * static_cast<std::size_t>(station.count(2)); }
-    [[nodiscard]] double study_pace() const { return 1.0 + laboratory_gain * station.count(1); }
+    [[nodiscard]] double study_pace() const { return (1.0 + laboratory_gain * station.count(1)) * station.light_gain(2); }
+    [[nodiscard]] double study_pace_most() const { return (1.0 + laboratory_gain * station.count(1)) * station.light_most(); }
     [[nodiscard]] double dig_kgps(double arm) const { return arm + digger_dig_kgps * diggers; }
     [[nodiscard]] bool all_seen() const { return seen[0] && seen[1] && seen[2] && seen[3]; }
 };
@@ -231,6 +232,7 @@ inline bool works_valid(const DockWorks& w) {
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
     for (const auto& d : w.yard.drawings) if (!successor_name_ok(d.name)) return false;
     if (w.yard.berth && !successor_name_ok(w.yard.berth->drawing.name)) return false;
+    for (const auto& s : w.yard.ships) if (!successor_name_ok(s.drawing.name)) return false;
     if (!yard_valid(w.yard, w.factory.built) || (!w.yard.name.empty() && (!w.yard.bot || !successor_name_ok(w.yard.name)))) return false;
     if (!far_valid(w.family) || (w.child.gone_s >= 0.0 && w.family.own() < 1) || (!w.engine && !w.family.children.empty())) return false;
     for (const auto& c : w.family.children)
@@ -261,7 +263,7 @@ inline bool works_valid(const DockWorks& w) {
 }
 // Why it cannot make one now, "" when it can.
 inline std::string works_blocker(const DockWorks& w, std::string_view what, double iron_kg, double gas_kg) {
-    if (!w.making.empty()) return "It is making " + std::string(w.making == "digger" ? "a digger" : w.making == "survey" ? "a survey probe" : w.making == "freighter" ? "a freighter" : w.making == "factory" ? "the factory hall" : w.making == "silo" ? "a store room" : w.making == "ear" ? "a dish to listen with" : w.making == "center" ? "the control center" : w.making == "foundry" ? "a foundry" : w.making == "laboratory" ? "a laboratory" : w.making == "hangar" ? "a hangar" : "the parts for the main engine") + " already";
+    if (!w.making.empty()) return "It is making " + std::string(w.making == "digger" ? "a digger" : w.making == "survey" ? "a survey probe" : w.making == "freighter" ? "a freighter" : w.making == "factory" ? "the factory hall" : w.making == "silo" ? "a store room" : w.making == "ear" ? "a dish to listen with" : w.making == "center" ? "the control center" : w.making == "foundry" ? "a foundry" : w.making == "laboratory" ? "a laboratory" : w.making == "hangar" ? "a hangar" : w.making == "observatory" ? "an observatory" : w.making == "receiver" ? "a sun station" : "the parts for the main engine") + " already";
     if (what == "digger") {
         if (w.diggers >= digger_most) return "There is room for three diggers, and it has them";
         if (iron_kg + 1e-9 < digger_iron_kg) return "A digger takes " + std::to_string(static_cast<int>(digger_iron_kg)) + " kg of iron";
@@ -310,7 +312,7 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
     if (station_kind(what) >= 0) {
         const int next = w.station.out() + 1;
         if (w.center.level < 1) return "Build the control center first";
-        if (w.station.adrift >= 0) return "Put the " + std::string(station_kinds[static_cast<std::size_t>(w.station.adrift)]) + " in its place first";
+        if (w.station.adrift >= 0) return "Put the " + std::string(w.station.adrift == 4 ? "sun station" : station_kinds[static_cast<std::size_t>(w.station.adrift)]) + " in its place first";
         if (next > station_places_most) return "Every place on the boom is taken";
         if (next > station_places(w.center.level)) return "Level " + std::to_string(w.center.level + 1) + " of the control center opens the next place";
         if (w.heavy_kg() + 1e-9 < module_heavy_kg) return "The next module takes " + kg(module_heavy_kg) + " of heavy metal: have a freighter bring it";
@@ -345,7 +347,8 @@ inline WorksBill program_begin(DockWorks& w, SpaceDock& d, int p) {
     w.center.study = p; w.center.study_s = 0.0;
     return works_pay(w, d, iron, gas);
 }
-inline double works_pace(const DockWorks& w) { return (w.factory.built ? factory_pace : 1.0) * w.center.build_gain(); }
+inline double works_pace(const DockWorks& w) { return (w.factory.built ? factory_pace : 1.0) * w.center.build_gain() * w.station.light_gain(1); }
+inline double works_pace_most(const DockWorks& w) { return (w.factory.built ? factory_pace : 1.0) * w.center.build_gain() * w.station.light_most(); }
 // Each goes to what is nearest to it and nobody else is bound for.
 inline void works_step_v1(DockWorks& w, double dt) {
     if (!w.making.empty()) {
@@ -563,5 +566,32 @@ inline void center_work_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, doubl
     d.iron_kg -= from_dock; d.gas_kg -= gas;
     w.paid_iron_kg += iron - from_dock;
     w.center.study = next; w.center.study_s = 0.0;
+}
+
+// ---- Sun Collectors Mk I. A receiver spins them by itself, one after the other, as the control center
+// does its programs: from what the factory and the next level leave. Every receiver has its own spindle.
+inline std::string collectors_wait(const DockWorks& w, double spare_kg) {
+    const auto& t = w.station;
+    if (t.count(4) == 0) return "Build a sun station first";
+    if (t.spin_s >= 0.0) return {};
+    if (t.collectors >= t.collectors_most()) return "These sun stations can take no more light";
+    if (w.child.begun() && !w.child.whole()) return "The metal goes to " + w.child.name + " first";
+    if (spare_kg + 1e-9 < collector_iron_kg) return "The next mirror takes " + std::to_string(static_cast<int>(collector_iron_kg)) + " kg of iron";
+    return {};
+}
+inline double collectors_spare_kg(const DockWorks& w, const SpaceDock& d) { return std::max(0.0, d.iron_kg - factory_keeps(w).iron_kg); }
+inline double collectors_own_kg(const DockWorks& w, double own_iron_kg) { return std::max(0.0, own_iron_kg - center_level_iron_kg(w.center.level + 1)); }
+inline void collectors_step_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, double dt) {
+    auto& t = w.station;
+    if (t.spin_s >= 0.0) {
+        t.spin_s += dt * t.count(4);
+        if (t.spin_s + 1e-9 >= collector_make_s) { t.spin_s = -1.0; ++t.collectors; }
+    }
+    if (!t.spinning || t.spin_s >= 0.0) return;
+    const double spare = collectors_spare_kg(w, d);
+    if (!collectors_wait(w, spare + collectors_own_kg(w, own_iron_kg)).empty()) return;
+    const double from_dock = std::min(spare, collector_iron_kg);
+    d.iron_kg -= from_dock; w.paid_iron_kg += collector_iron_kg - from_dock;
+    t.spin_s = 0.0;
 }
 }  // namespace everward::simulation
