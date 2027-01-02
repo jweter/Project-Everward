@@ -14,6 +14,8 @@ const ROWS := 40             # of the picture of the land, at a time
 const Mill := preload("res://earned_eye/new_mill.gd")
 var mills: Array[Node3D] = []
 var mill_places := []
+var level := 0.0             # where the water stands: below 0 while a lake still fills (docs/LAKES_MK1.md)
+var deepest := 0.0
 var looked := -1.0           # how far the thaw was when the colours were last mixed
 var world: Dictionary
 var looks: Dictionary
@@ -78,6 +80,40 @@ func _depths() -> void:
 	add_child(brine)
 	brine.begin(self)
 	brine.build_all()
+
+## Meltwater gathers in the low ground: the water is drawn from its deepest place upwards.
+func _fill() -> void:
+	var risen := float(world.get("warm", {}).get("risen", 0.0))
+	if risen <= 0.0 or not jobs.is_empty():
+		return
+	if not ground["sea"]:
+		ground = sim.get_new_ground_facts()
+		if not ground["sea"]:
+			return
+		_sea()
+		if not sim.get_sea_map().is_empty():
+			_depths()
+	if not ground.get("lake", false):
+		return
+	if deepest == 0.0:
+		var field: PackedByteArray = sim.get_sea_map()
+		for i in range(6, field.size(), 8):
+			deepest = maxf(deepest, field[i]/5.0)
+		level = _level(risen)
+	# A narrow bottom fills quickly, a wide top slowly. The steps of a minute are not to be seen.
+	level = move_toward(level, _level(risen), maxf(0.02, absf(level - _level(risen))*0.1))
+	get_node("Sea").position.y = level
+	for m in mine:
+		m.set_shader_parameter("sea", true)
+		m.set_shader_parameter("level", level)
+	for k in range(mills.size()):
+		if mills[k].position.y < 0.0 or mills[k].has_meta("afloat"):
+			if not mills[k].has_meta("afloat"):
+				mills[k].set_meta("afloat", mills[k].position.y)
+			mills[k].position.y = maxf(mills[k].get_meta("afloat"), level - 0.4)
+
+func _level(risen: float) -> float:
+	return -deepest*pow(1.0 - clampf(risen, 0.0, 1.0), 2.0)
 
 func show_mills(at: Array) -> void:
 	for k in range(at.size()):
@@ -177,6 +213,7 @@ func _sea() -> void:
 	super()
 	water.set_shader_parameter("shallow", looks["shallow"])
 	water.set_shader_parameter("abyss", looks["abyss"])
+	water.set_shader_parameter("still", 1.0 if ground.get("lake", false) else 0.0)
 
 # ---- Stones
 
@@ -328,6 +365,7 @@ func _sight(k: int) -> void:
 ## Brings all of it to the moment. sky: get_new_sky(). eye: where the camera is.
 func show_sky(sky: Dictionary, eye: Vector3) -> void:
 	_thaw()
+	_fill()
 	var toward: Vector3 = sky["sun"]
 	var up := toward.y
 	environment_up = up
@@ -399,7 +437,7 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 	if growth != null:
 		growth.show_sky(sky, eye, wind, night)
 	if water != null:
-		for one in [["ice", 0.0], ["wet", wet], ["night", night], ["clock", clock], ["wind", wind*(0.35 if world["kind"] == "haze" else 1.0)], ["eye", eye], ["glow", 0.0]]:
+		for one in [["ice", smoothstep(0.45, 0.10, float(world.get("thaw", 0.0))) if ground.get("lake", false) else 0.0], ["wet", wet], ["night", night], ["clock", clock], ["wind", wind*(0.35 if world["kind"] == "haze" else 1.0)], ["eye", eye], ["glow", 0.0]]:
 			water.set_shader_parameter(one[0], one[1])
 	for m in steams:
 		var c: Color = m.get_meta("colour")

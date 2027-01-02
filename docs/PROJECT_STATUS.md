@@ -25,6 +25,8 @@ Floating Ring Mk I (docs/FLOATING_RING_MK1.md) lets the player build one thing t
 
 **Other peoples (January 2):** docs/OTHER_PEOPLES_MK1.md. Round almost every other star one world once had a people of its own, made from the seed of that star: body, speech, counting and house follow from the world. What they left is greeted in their own way, answered, and points to another star. Nobody has played it by hand.
 
+**Lakes (January 2):** docs/LAKES_MK1.md. On a warmed world the meltwater gathers in the low ground; the rover drives up to the shore, and the lake can be dived in and sown like a sea. An automatic player has done it; no person has yet.
+
 **Warming (January 2):** docs/WARMING_MK1.md. On a cold, dry world six mills blow iron dust into the air, the ground gives up its carbon, the ice melts, and then things grow there. An automatic player has done it; no person has yet.
 
 **Second co-op step (January 2):** docs/BETTER_TOGETHER_MK1.md. Players see each other's probe, work faster side by side, help with each other's drill, share charge, trade between docks and study together. Tested with two processes on one machine, not on two laptops.

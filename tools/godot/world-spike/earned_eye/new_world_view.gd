@@ -461,6 +461,8 @@ func _ground(delta: float) -> void:
 		bob += float(info["rover_mps"])*delta
 		camera.position = Vector3(at.x, maxf(at.y, -0.35) + EYE_M + 0.012*sin(bob*5.0), at.z)
 		var lean := Basis(Vector3(ahead.x, 0, ahead.y), atan2(h[2] - h[3], 1.2))*Basis(Vector3(side.x, 0, side.y), atan2(h[0] - h[1], 1.6))
+		# The mast takes out most of the slope, or the horizon, and any water, stands on its side.
+		lean = Basis(Quaternion.IDENTITY.slerp(lean.get_rotation_quaternion(), 0.35))
 		camera.basis = lean*Basis.from_euler(Vector3(gaze.y, yaw - PI*0.5 + gaze.x, 0.0))
 		fov = lerpf(fov, 22.0 if zoomed else 64.0, 1.0 - exp(-delta*9.0))
 	camera.fov = fov
@@ -494,7 +496,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world) + Kin.entries(info)
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world, info.get("seas", {}).get("lake", false)) + Kin.entries(info)
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:

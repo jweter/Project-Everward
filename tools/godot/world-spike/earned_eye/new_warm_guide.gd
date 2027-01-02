@@ -4,7 +4,8 @@ extends RefCounted
 const NOTES := [
 	["Rust in the wind", "Your first mill grinds red dust into rods, each thinner than a hair is wide by a thousand times, and blows them into the sky.", "Sunlight passes between them. The warmth that the ground sends back does not get out so easily."],
 	["The ground breathes out", "White plumes stand over cold hollows where there was only sand.", "Carbon lay frozen in there since the air of this world grew thin. It comes out by itself now, and it keeps the warmth in better than your rods do."],
-	["Water", "Dark stains creep down the slopes, and this morning there were clouds.", "The ice under the sand has melted. It waited longer than there has been anybody to wait for it."]]
+	["Water", "Dark stains creep down the slopes, and this morning there were clouds.", "The ice under the sand has melted. It waited longer than there has been anybody to wait for it."],
+	["The low ground", "Every gully ran, and all of them ran to the same place. Now it lies still, and the sky is in it.", "A lake has a shore again. Perhaps the same one as before."]]
 
 var v: Node                  # new_world_view.gd
 
@@ -38,8 +39,14 @@ func next() -> Array:
 		return ["%s. The next good ground for one: %s." % [why, v.guide.side(m["next"])], "drive there and press B for a mill"]
 	return []
 
+## Is a lake still filling at this place? (docs/LAKES_MK1.md)
+func rising() -> bool:
+	return bool(v.info.get("seas", {}).get("rising", false))
+
 func waits() -> Array:
 	var m := here()
+	if rising():
+		return [state() + " It fills by itself, and when it lies still the lander's diver can go in.", "press T to let time pass"]
 	if m.is_empty() or not deep() or world()["open"]:
 		return []
 	if not enough():
@@ -48,6 +55,8 @@ func waits() -> Array:
 
 func state() -> String:
 	var w := world()
+	if rising():
+		return "Meltwater runs together in the low ground. It is %.0f%% of the way up." % (100.0*float(w["risen"]))
 	if w["open"]:
 		return "The ice has melted." if float(w["thaw"]) >= 0.5 else "It is freezing again. %d mills are too few to keep it warm." % int(w["mills"]) if not enough() else "It is thawing again."
 	if int(w["mills"]) == 0:
@@ -67,12 +76,16 @@ func open_now() -> Array:
 		out.append("mill-%d" % int(world()["mills"]))
 	if world()["open"]:
 		out.append("water")
+		if v.info.get("seas", {}).get("lake", false) and not rising():
+			out.append("lake")
 	return out
 
 static func event(one: String) -> String:
+	if one == "lake":
+		return "The water has stopped rising. This is a lake now."
 	return "There is water in the ground. Something could grow here now." if one == "water" else "The parts for a mill are ready."
 
-static func entries(w: Dictionary) -> Array:
+static func entries(w: Dictionary, lake := false) -> Array:
 	var warm: Dictionary = w.get("warm", {})
 	var out := []
 	if warm.is_empty() or int(warm["mills"]) < 1:
@@ -82,4 +95,6 @@ static func entries(w: Dictionary) -> Array:
 		out.append(NOTES[1])
 	if warm["open"]:
 		out.append(NOTES[2])
+	if float(warm.get("risen", 0.0)) >= 1.0 and lake:
+		out.append(NOTES[3])
 	return out

@@ -113,6 +113,7 @@ uniform vec3 shallow = vec3(0.055, 0.260, 0.250);
 uniform vec3 abyss = vec3(0.006, 0.050, 0.075);
 uniform vec3 rover = vec3(0.0);
 uniform bool brook = false;
+uniform float still = 0.0;       // 1 on a lake: small waves, and only a thin line of foam
 varying vec3 at;
 varying float deep;
 const vec4 A = vec4(0.83, 0.55, 23.0, 0.22);
@@ -133,10 +134,10 @@ void vertex() {
 	slope = vec3(0.0);
 	if (!brook) {
 		vec3 move = vec3(0.0);
-		float calm = smoothstep(-0.2, 5.0, deep)*(1.0 - ice)*(0.45 + 0.16*length(wind))*(1.0 - smoothstep(500.0, 1600.0, length(at.xz)));
+		float calm = smoothstep(-0.2, 5.0, deep)*(1.0 - ice)*(0.45 + 0.16*length(wind))*(1.0 - smoothstep(500.0, 1600.0, length(at.xz)))*(1.0 - 0.75*still);
 		wave(A, at.xz, calm, move, slope); wave(B, at.xz, calm, move, slope); wave(C, at.xz, calm, move, slope); wave(D, at.xz, calm, move, slope);
 		// It runs up the sand and back.
-		move.y += (1.0 - smoothstep(0.0, 2.5, deep))*0.10*sin(clock*0.55 + at.x*0.05)*(1.0 - ice);
+		move.y += (1.0 - smoothstep(0.0, 2.5, deep))*0.10*sin(clock*0.55 + at.x*0.05)*(1.0 - ice)*(1.0 - 0.75*still);
 		VERTEX += move; at += move; deep += move.y;
 	}
 }
@@ -153,8 +154,8 @@ void fragment() {
 	// Foam where it breaks: a line that comes in, and lace behind it.
 	float lace = texture(noise, at.xz*0.11 + drift).r*0.6 + texture(noise, at.xz*0.33 - drift).g*0.4;
 	float run = fract(d*0.55 + clock*0.07 + 0.35*texture(noise, at.xz*0.012).b);
-	float foam = smoothstep(0.62, 0.16, d + 0.55*(lace - 0.5));
-	foam = max(foam, smoothstep(0.80, 0.98, run)*smoothstep(1.7, 0.3, d)*smoothstep(0.40, 0.56, lace));
+	float foam = smoothstep(0.62, 0.16, d*(1.0 + 7.0*still) + 0.55*(lace - 0.5))*(1.0 - 0.5*still);
+	foam = max(foam, smoothstep(0.80, 0.98, run)*smoothstep(1.7, 0.3, d)*smoothstep(0.40, 0.56, lace)*(1.0 - still));
 	foam *= smoothstep(0.34, 0.60, lace + 0.22*foam)*(1.0 - ice);
 	if (brook) foam = 0.45*smoothstep(0.60, 0.74, texture(noise, vec2(at.x*0.55, at.z*0.16 - clock*0.13)).r);
 	// Ice grows out from the shore, cracked where the sea lifts it.

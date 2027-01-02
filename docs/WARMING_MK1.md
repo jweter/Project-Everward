@@ -46,6 +46,5 @@ with mills closer than the rules allow, or warmth without mills, is refused.
 
 ## Later
 
-- Open water in the low places of a warmed world, and then seas.
 - Ice worlds, which need another way.
 - Workers that build and mend mills.
