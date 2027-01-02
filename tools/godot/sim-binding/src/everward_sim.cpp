@@ -96,6 +96,12 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("study_program","id"),&EverwardSim::study_program);
     ClassDB::bind_method(D_METHOD("keep_studying","on"),&EverwardSim::keep_studying);
     ClassDB::bind_method(D_METHOD("spin_collectors","on"),&EverwardSim::spin_collectors);
+    ClassDB::bind_method(D_METHOD("list_build","what"),&EverwardSim::list_build);
+    ClassDB::bind_method(D_METHOD("list_sooner","i"),&EverwardSim::list_sooner);
+    ClassDB::bind_method(D_METHOD("list_drop","i"),&EverwardSim::list_drop);
+    ClassDB::bind_method(D_METHOD("list_work","on"),&EverwardSim::list_work);
+    ClassDB::bind_method(D_METHOD("send_seed","stone"),&EverwardSim::send_seed);
+    ClassDB::bind_method(D_METHOD("order_yards","stone","copying"),&EverwardSim::order_yards);
     ClassDB::bind_method(D_METHOD("send_light","job"),&EverwardSim::send_light);
     ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
     ClassDB::bind_method(D_METHOD("fly_tug"),&EverwardSim::fly_tug);
@@ -2765,6 +2771,12 @@ bool EverwardSim::drop_drawing(const String& name) { return core_.drop_drawing(n
 bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
 bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
 bool EverwardSim::spin_collectors(bool on) { return core_.spin_collectors(on); }
+bool EverwardSim::list_build(const String& what) { return core_.list_build(to_std(what)); }
+bool EverwardSim::list_sooner(int64_t i) { return i >= 0 && i < 64 && core_.list_sooner(static_cast<int>(i)); }
+bool EverwardSim::list_drop(int64_t i) { return i >= 0 && i < 64 && core_.list_drop(static_cast<int>(i)); }
+bool EverwardSim::list_work(bool on) { return core_.list_work(on); }
+bool EverwardSim::send_seed(const String& stone) { return core_.send_seed(to_std(stone)); }
+bool EverwardSim::order_yards(const String& stone, bool copying) { return core_.order_yards(to_std(stone), copying); }
 bool EverwardSim::send_light(const String& job) { return core_.send_light(job.utf8().get_data()); }
 bool EverwardSim::send_tug() { return core_.send_tug(); }
 bool EverwardSim::fly_tug() { return core_.fly_tug(); }
@@ -2808,6 +2820,23 @@ Dictionary EverwardSim::get_works() const {
     d["freighter_blocker"] = String::utf8(core_.make_blocker("freighter").c_str()); d["engine_blocker"] = String::utf8(core_.make_blocker("engine").c_str());
     d["ear"] = w.family.ear; d["ear_blocker"] = String::utf8(core_.make_blocker("ear").c_str());
     {
+        Dictionary q; Array all;
+        const auto costs = build_costs(w);
+        for (std::size_t i = 0; i < costs.size(); ++i) {
+            Dictionary e; e["what"] = String(w.list.what[i].c_str()); e["iron_kg"] = costs[i].iron_kg; e["heavy_kg"] = costs[i].heavy_kg; e["make_s"] = costs[i].make_s / works_pace(w);
+            all.push_back(e);
+        }
+        int out = 0;
+        for (const auto& s : w.freighters) out += s.leg != FreightLeg::home && s.body != s.bound;
+        q["open"] = core_.dock().done() && w.center.level >= 1; q["items"] = all; q["working"] = w.list.working; q["most"] = static_cast<int64_t>(build_list_most);
+        q["waits_for"] = String::utf8(core_.list_wait().c_str()); q["fetch"] = build_list_fetch(w, core_.dock()); q["lent"] = out; q["iron_room_kg"] = core_.dock().iron_room_kg();
+        Dictionary no;
+        for (const char* x : {"center", "silo", "seed"}) no[x] = String::utf8(build_list_blocker(w, x).c_str());
+        for (const auto x : station_kinds) no[String(std::string(x).c_str())] = String::utf8(build_list_blocker(w, x).c_str());
+        q["blockers"] = no;
+        d["build_list"] = q;
+    }
+    {
         const auto& f = w.factory;
         Dictionary q; Array routes;
         for (const int n : f.routes) routes.push_back(n);
@@ -2847,9 +2876,31 @@ Dictionary EverwardSim::get_works() const {
         Dictionary sun;
         sun["receivers"] = t.count(4); sun["collectors"] = t.collectors; sun["most"] = t.collectors_most(); sun["each"] = collectors_each; sun["spinning"] = t.spinning;
         sun["share"] = t.spin_s < 0.0 ? -1.0 : t.spin_s / collector_make_s; sun["make_s"] = collector_make_s / std::max(1, t.count(4)); sun["iron_kg"] = collector_iron_kg;
-        sun["job"] = String(std::string(light_jobs[static_cast<std::size_t>(t.light)]).c_str()); sun["gain"] = t.light_most() - 1.0; sun["each_gain"] = collector_gain;
+        sun["job"] = String(std::string(light_jobs[static_cast<std::size_t>(t.light)]).c_str()); sun["gain"] = collector_gain * t.collectors; sun["each_gain"] = collector_gain;
         sun["watts"] = collector_w * t.collectors; sun["star_share"] = collector_star_share * t.collectors; sun["blocker"] = String::utf8(core_.collectors_blocker().c_str());
         q["sun"] = sun;
+        {
+            const auto& s = t.swarm;
+            Dictionary far; Array stones, marks;
+            for (std::size_t i = 0; i < sun_stones.size(); ++i) {
+                const auto& k = sun_stones[i];
+                const auto y = std::find_if(s.yards.begin(), s.yards.end(), [&](const auto& o) { return o.stone == static_cast<int>(i); });
+                const double all = stone_metal_kg(k);
+                Dictionary e;
+                e["id"] = String(std::string(k.id).c_str()); e["au"] = k.au; e["across_m"] = k.across_m; e["metal_kg"] = all; e["needs"] = k.needs; e["share_most"] = stone_share(k, all);
+                e["double_s"] = stone_double_s(k); e["blocker"] = String::utf8(seed_blocker(s, static_cast<int>(i)).c_str()); e["sent"] = y != s.yards.end();
+                if (y != s.yards.end()) {
+                    e["way_share"] = 1.0 - y->way_s / seed_way_s; e["way_s"] = y->way_s; e["yards"] = y->yards_kg / yard_kg; e["yards_share"] = y->yards_kg / all; e["mirrors_share"] = y->mirrors_kg / all;
+                    e["copying"] = y->copying; e["done"] = y->done(); e["share"] = y->share(); e["mirrors_in_s"] = y->mirrors_in_s(); e["can_copy"] = !y->done() && y->yards_kg < yards_most_share * all;
+                }
+                stones.push_back(e);
+            }
+            for (const double m : swarm_marks) marks.push_back(m);
+            far["open"] = w.station.count(4) > 0 && (w.center.level >= seed_center_level || s.out() > 0); far["seed"] = s.seed; far["sent"] = static_cast<int64_t>(s.yards.size());
+            far["stones"] = stones; far["marks"] = marks; far["reached"] = s.marks(); far["share"] = s.share(); far["gain"] = s.gain(); far["watts"] = s.share() * star_w; far["star_w"] = star_w;
+            far["iron_kg"] = seed_iron_at_kg(s.out() + 1); far["heavy_kg"] = seed_heavy_kg; far["make_s"] = seed_make_s / works_pace(w); far["way_s"] = seed_way_s; far["blocker"] = String::utf8(core_.make_blocker("seed").c_str());
+            sun["swarm"] = far;
+        }
         d["station"] = q;
     }
     const double quick = w.center.freight_gain();   // so that what is shown is real time

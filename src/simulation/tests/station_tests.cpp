@@ -58,10 +58,79 @@ int main() {
     g.station.light = 2; assert(works_pace(g) == 1.0 && std::abs(g.study_pace() - 1.03) < 1e-9);
     for (int i = 0; i < 20000; ++i) collectors_step_v1(g, e, 1e6, 1.0);
     assert(g.station.collectors == collectors_each && g.station.spin_s == -1.0 && works_valid(g));   // no more than it can take
+
+    // A seed for the sun: what it takes, where its yards can go, and what the player's order does.
+    assert(works_blocker(g, "seed", 1e6, 0.0).find("Level 3") == 0); g.center.level = 3;
+    g.station.collectors = 11; assert(works_blocker(g, "seed", 1e6, 0.0).find("Learn on your own mirrors") == 0); g.station.collectors = 12;
+    assert(!works_blocker(g, "seed", 399.0, 0.0).empty() && works_blocker(g, "seed", 400.0, 0.0).empty());
+    const double metal = g.heavy_kg(), took = g.cost_iron_kg();
+    e.iron_kg = 400.0; works_begin(g, e, "seed"); assert(works_valid(g) && g.cost_iron_kg() == took + 400.0 && g.heavy_kg() == metal - seed_heavy_kg);
+    for (int i = 0; i < 2401; ++i) works_step_v1(g, 1.0);
+    auto& flock = g.station.swarm;
+    assert(flock.seed && g.cost_iron_kg() == took + 400.0 && works_valid(g) && works_blocker(g, "seed", 1e6, 0.0) == "A seed is ready: send it");
+    assert(!seed_send(flock, 2) && seed_send(flock, 0) && !flock.seed && works_valid(g));
+    const double before = works_pace_most(g);
+    for (int i = 0; i < 1800; ++i) swarm_step_v1(flock, 1.0);
+    assert(flock.yards[0].way_s == 0.0 && flock.yards[0].yards_kg == yard_kg);
+    for (int i = 0; i < 1505; ++i) swarm_step_v1(flock, 1.0);                          // ten doublings of 150.5 s
+    assert(std::abs(flock.yards[0].yards_kg / yard_kg - 1024.0) < 0.1 && flock.share() == 0.0 && works_valid(g));
+    StarSwarm patient = flock, hasty = flock; hasty.yards[0].copying = false;
+    const double left = hasty.yards[0].mirrors_in_s();
+    int late = 0; for (; !hasty.yards[0].done(); ++late) swarm_step_v1(hasty, 1.0);
+    assert(std::abs(late - left) < 2.0);
+    // Left alone, the yards stop at half of the stone. That is quicker, and leaves fewer mirrors.
+    int soon = 0; for (; !patient.yards[0].done(); ++soon) swarm_step_v1(patient, 1.0);
+    assert(soon < late && patient.share() < 0.51 * stone_share(sun_stones[0], stone_metal_kg(sun_stones[0])) && hasty.share() > 0.9 * stone_share(sun_stones[0], stone_metal_kg(sun_stones[0])));
+    const double end = hasty.share(); swarm_step_v1(hasty, 1000.0); assert(hasty.share() == end && swarm_valid(hasty) && swarm_valid(patient));
+    assert(swarm_least_s(hasty) <= seed_way_s + 1505.0 + late && swarm_least_s(patient) <= seed_way_s + 1505.0 + soon);
+    // Its light helps with every kind of work at once, and pushes the next seed farther.
+    flock = hasty; assert(works_pace_most(g) > before * 1.2 && dig_rate(g, 1.0).kgps > 1.2 && works_valid(g));
+    assert(seed_blocker(flock, 2) == "Make a seed at the dock first" && seed_blocker(flock, 4) == "It takes more light to push a seed there");
+    // The far goal of the first slices: one part in a thousand of the star.
+    StarSwarm all; for (int i = 0; i < 8; i += 2) { all.seed = true; assert(seed_send(all, i)); auto& y = all.yards.back(); int s = 0; for (; !y.done(); ++s) { y.copying = y.yards_kg < 0.05 * stone_metal_kg(y.at()); swarm_step_v1(all, 1.0); } assert(s < 4 * 3600 && swarm_valid(all)); }
+    all.seed = true; assert(seed_send(all, 7)); for (int i = 0; i < 12 * 3600; ++i) swarm_step_v1(all, 1.0);
+    assert(all.share() > 1e-3 && all.marks() == 4 && all.gain() > 1.3 && all.gain() < 1.5);
     g.station.modules = {4, 4}; for (int i = 0; i < 3602; ++i) collectors_step_v1(g, e, 1e6, 1.0);
     assert(g.station.collectors >= 23 && works_valid(g));                                            // two spindles, twice as fast
     g.station.modules = {4}; assert(!works_valid(g));
     g.station = {}; g.station.light = 1; assert(!works_valid(g));
+
+    // Build List Mk I (docs/BUILD_LIST_MK1.md): one after the other, and the freighters fetch for it.
+    {
+        DockWorks l; SpaceDock y; y.print_s = builder_print_s; y.pieces = dock_pieces; y.gas_kg = 400.0;
+        assert(!build_list_add(l, "foundry") && !build_list_work(l, true));
+        l.center.level = 2; l.engine = true; l.hauled_heavy_kg = engine_heavy_kg;
+        assert(!build_list_add(l, "castle") && !build_list_add(l, "engine") && build_list_add(l, "foundry") && build_list_add(l, "center") && build_list_add(l, "hangar") && works_valid(l));
+        const auto cost = build_costs(l);
+        assert(cost.size() == 3 && cost[0].iron_kg == 300.0 && cost[2].iron_kg == 450.0 && cost[1].iron_kg == center_level_iron_kg(3) && cost[1].heavy_kg == center_level_heavy_kg(3));
+        assert(build_list_sooner(l, 1) && !build_list_sooner(l, 0) && l.list.what[0] == "center" && build_list_sooner(l, 1) && !build_list_drop(l, 3) && build_list_drop(l, 1) && l.list.what.size() == 2);
+        // At rest nothing happens. Then those that lie idle and those with a route both fetch what is short.
+        l.seen = {true, true, true, true}; l.probes.push_back({}); l.probes[0].at = 0;
+        l.freighters.resize(2); l.freighters[1].bound = 0; y.iron_kg = 600.0;
+        assert(build_list_fetch(l, y) == -1 && freight_next(l, y, l.freighters[0]) == -1 && factory_keeps(l).iron_kg == 0.0);
+        build_list_work(l, true);
+        const int dense = build_list_fetch(l, y);
+        assert(dense >= 0 && orbit_bodies[static_cast<std::size_t>(dense)].heavy > 0.0 && factory_keeps(l).iron_kg == 300.0 && freight_keep_gas_kg(l, y) == 2.0 * freight_fuel_kg);
+        freight_step_v1(l, y, 1.0);
+        assert(l.freighters[0].body == dense && l.freighters[0].bound == -1 && l.freighters[1].bound == 0 && works_valid(l));
+        // One load on its way home is enough of it, so the second keeps its own route.
+        if (freight_load_kg * orbit_bodies[static_cast<std::size_t>(dense)].heavy >= module_heavy_kg) assert(l.freighters[1].body == 0);
+        int t = 0;
+        for (; l.list.what.size() == 2 && t < 200000; ++t) { y.gas_kg = 400.0; freight_step_v1(l, y, 1.0); build_list_step_v1(l, y, 0.0); }
+        assert(l.making == "foundry" && l.list.what.front() == "hangar" && works_valid(l));
+        for (int i = 0; i < 1801; ++i) works_step_v1(l, 1.0);
+        y.iron_kg = 600.0; build_list_step_v1(l, y, 0.0);
+        assert(l.making.empty() && build_list_wait(l, y, 0.0) == "Put the foundry in its place first");      // the player's part
+        // It says so when the stores can never hold enough.
+        DockWorks big; big.center.level = 3; big.hauled_heavy_kg = 1000.0; build_list_add(big, "center"); build_list_work(big, true);
+        assert(build_list_wait(big, y, 0.0).find("the stores hold 600 kg") != std::string::npos);
+        big.list.what.assign(build_list_most, "silo"); assert(!build_list_add(big, "center") && works_valid(big));
+        big.list.what = {"hangar", "hangar", "foundry", "foundry", "foundry", "foundry"}; assert(build_list_blocker(big, "hangar") == "Every place on the boom is taken" && !build_list_add(big, "silo") && build_list_add(big, "center"));
+        big.list.what.assign(build_list_most, "silo");
+        big.list.what.push_back("silo"); assert(!works_valid(big));
+        big.list.what = {"castle"}; assert(!works_valid(big));
+        big.list.what = {"silo"}; big.center.level = 0; assert(!works_valid(big));
+    }
 
     // The tug by hand. Left alone it comes to rest; flown gently it latches; otherwise it is pushed off.
     Tug t; for (int i = 0; i < 400; ++i) assert(!tug_step_v1(t, 0.05));

@@ -45,6 +45,44 @@ inline void check_station(const std::string& mended) {
     run(s, [&] {return s.works().station.collectors == 2;}, 8000); twice(s.save_json());
     const double dug = s.dig_now().kgps; assert(s.send_light("dig") && std::abs(s.dig_now().kgps / dug - 1.0 - 2.0 * collector_gain) < 1e-9);
     const std::string whole = s.save_json();
+    // A seed for the sun: the first stone, all of it, and the next that its light can push to.
+    assert(s.make_blocker("seed").starts_with("Level 3") && !s.send_seed("pebble"));
+    run(s, [&] {return s.works().station.collectors == collectors_each;}, 8000); s.spin_collectors(false);
+    run(s, [&] {return s.make_blocker("center").empty();}, 20000); assert(s.make_at_dock("center")); run(s, [&] {return s.works().center.level == 3;}, 800);
+    run(s, [&] {return s.make_blocker("seed").empty();}, 20000); assert(s.make_at_dock("seed")); twice(s.save_json());
+    run(s, [&] {return s.works().station.swarm.seed;}, 400); twice(s.save_json());
+    assert(!s.make_blocker("seed").empty() && !s.send_seed("moon") && !s.send_seed("cinder") && s.send_seed("pebble") && !s.send_seed("pebble")); twice(s.save_json());
+    run(s, [&] {return s.works().station.swarm.yards[0].yards_kg > 50.0 * yard_kg;}, 400); twice(s.save_json());
+    assert(s.order_yards("pebble", false) && !s.order_yards("cinder", false)); run(s, [&] {return s.works().station.swarm.yards[0].mirrors_kg > 1e6;}, 400);
+    const std::string half = s.save_json(); twice(half);
+    assert(s.order_yards("pebble", true)); run(s, [&] {return s.works().station.swarm.yards[0].done();}, 4000);
+    assert(!s.order_yards("pebble", true) && s.works().station.swarm.share() > 3e-11 && s.works().station.light_gain(2) > 1.2); twice(s.save_json());
+    // The build list, its order, and lists that cannot be (docs/BUILD_LIST_MK1.md).
+    {
+        SimCore l; assert(l.load_json(half)); l.keep_station(true);
+        assert(!l.list_build("castle") && l.list_build("center") && l.list_build("seed") && l.list_sooner(1) && !l.list_sooner(2) && !l.list_drop(5) && l.list_work(true)); twice(l.save_json());
+        run(l, [&] {return l.works().station.swarm.seed;}, 20000);
+        assert(l.works().list.what == std::vector<std::string>{"center"}); twice(l.save_json());
+        for (int k = 0; k < 3; ++k) {
+            auto g = deserialize_save_game(l.save_json()); auto& w = g.probes[0].orbit->works;
+            if (k == 0) w.list.what.assign(build_list_most + 1, "center");
+            if (k == 1) w.list.what = {"castle"};
+            if (k == 2) w.list.what = {"engine"};
+            SimCore bad; assert(!bad.load_json(serialize_save_game(g)));
+        }
+    }
+    for (int k = 0; k < 7; ++k) {
+        auto g = deserialize_save_game(half); auto& w = g.probes[0].orbit->works; auto& y = w.station.swarm.yards;
+        if (k == 0) y[0].mirrors_kg = 1e12;
+        if (k == 1) y[0].yards_kg = 0.0;
+        if (k == 2) y.push_back({2, 0.0});      // without the light to push it
+        if (k == 3) y.push_back(y[0]);
+        if (k == 4) y.push_back({1, 0.0, 1e11, 0.0});   // it had no time for that
+        if (k == 5) w.station.collectors = 3;
+        if (k == 6) {w.station.swarm.seed = true; w.making = "seed";}   // two at once
+        SimCore bad;
+        if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "SWARM forged %d was accepted\n", k); std::abort();}
+    }
     for (int k = 0; k < 5; ++k) {
         auto g = deserialize_save_game(whole); auto& t = g.probes[0].orbit->works.station;
         if (k == 0) t.modules = {0, 4, 4};

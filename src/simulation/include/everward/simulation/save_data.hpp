@@ -1565,6 +1565,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("study_s", JsonValue(n.study_s)); q.set("keeps", JsonValue(n.keeps));
                 c.set("center", std::move(q));
             }
+            if (const auto& l = w.list; !l.plain()) {
+                JsonValue q = JsonValue::make_object(), all = JsonValue::make_array();
+                for (const auto& x : l.what) all.push_back(JsonValue(x));
+                q.set("what", std::move(all)); q.set("working", JsonValue(l.working));
+                c.set("build_list", std::move(q));
+            }
             if (const auto& t = w.station; t.out() > 0) {
                 JsonValue q = JsonValue::make_object(), all = JsonValue::make_array();
                 for (const int k : t.modules) all.push_back(JsonValue(std::string(station_kinds[static_cast<std::size_t>(k)])));
@@ -1575,6 +1581,17 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     JsonValue sun = JsonValue::make_object();
                     sun.set("collectors", detail::int64_to_json(t.collectors)); sun.set("spin_s", JsonValue(t.spin_s));
                     sun.set("spinning", JsonValue(t.spinning)); sun.set("light", JsonValue(std::string(light_jobs[static_cast<std::size_t>(t.light)])));
+                    if (const auto& flock = t.swarm; flock.out() > 0) {
+                        JsonValue far = JsonValue::make_object(), yards = JsonValue::make_array();
+                        for (const auto& y : flock.yards) {
+                            JsonValue e = JsonValue::make_object();
+                            e.set("stone", JsonValue(std::string(y.at().id))); e.set("way_s", JsonValue(y.way_s)); e.set("yards_kg", JsonValue(y.yards_kg));
+                            e.set("mirrors_kg", JsonValue(y.mirrors_kg)); e.set("copying", JsonValue(y.copying));
+                            yards.push_back(std::move(e));
+                        }
+                        far.set("seed", JsonValue(flock.seed)); far.set("yards", std::move(yards));
+                        sun.set("swarm", std::move(far));
+                    }
                     q.set("sun", std::move(sun));
                 }
                 c.set("station", std::move(q));
@@ -2412,6 +2429,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 w.factory.silos = small(q->require("silos_to_keep")); w.silos = o.dock.silos = small(q->require("silos"));
                 for (std::size_t i = 0; i < routes.size(); ++i) w.factory.routes[i] = small(routes[i]);
             }
+            if (const JsonValue* q = c->find("build_list")) {
+                const auto& all = q->require("what").as_array();
+                if (all.size() > build_list_most) throw std::runtime_error("invalid build list");
+                for (const auto& x : all) w.list.what.push_back(x.as_string());
+                w.list.working = q->require("working").as_bool();
+            }
             if (const JsonValue* q = c->find("yard")) {
                 auto& y = w.yard;
                 const auto part = [](const std::string& id) {
@@ -2475,6 +2498,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     if (t.count(4) < 1 || at == light_jobs.end()) throw std::runtime_error("invalid sun collectors");
                     t.light = static_cast<int>(at - light_jobs.begin()); t.collectors = small(sun->require("collectors"));
                     t.spin_s = sun->require("spin_s").as_double(); t.spinning = sun->require("spinning").as_bool();
+                    if (const JsonValue* far = sun->find("swarm")) {
+                        const auto& yards = far->require("yards").as_array();
+                        if (yards.size() > sun_stones.size()) throw std::runtime_error("invalid star swarm");
+                        t.swarm.seed = far->require("seed").as_bool();
+                        for (const auto& e : yards)
+                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool()});
+                        if (t.swarm.out() < 1) throw std::runtime_error("invalid star swarm");
+                    }
                 } else if (t.count(4) > 0) throw std::runtime_error("invalid sun collectors");
                 if (t.out() < 1 || !station_valid(t)) throw std::runtime_error("invalid station");
             }
@@ -4218,6 +4249,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (w.station.out()*module_make_s/works_pace_most(w)>there+1e-3) throw std::runtime_error("the station is older than its dock");
             if (center_least_s(w.center,works_pace_most(w),w.study_pace_most())>there+1e-3) throw std::runtime_error("the control center is older than its dock");
             if (w.station.collectors*collector_make_s+std::max(0.0,w.station.spin_s)>there*w.station.count(4)+1e-3) throw std::runtime_error("the sun collectors are older than their dock");
+            if (w.station.swarm.out()*seed_make_s/works_pace_most(w)>there+1e-3 || swarm_least_s(w.station.swarm)>there+1.0) throw std::runtime_error("the star swarm is older than its dock");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");

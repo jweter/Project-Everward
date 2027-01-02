@@ -40,8 +40,6 @@ gameplay balance proposal (v1).
 `station_tests.cpp` (rules), `station_check.hpp` in the docking smoke test (orders, saving, forged saves)
 and `test_station.gd` (the card, the mirrors in the picture, the gain).
 
-## Next slices (proposed)
+## What followed
 
-1. A swarm with its own orbit round the sun, and a yard out there that makes mirrors from asteroids.
-2. Milestones of the star's light: a millionth, a thousandth, a hundredth. New kinds of work open at each.
-3. Waste heat, wear and mirrors that need looking after, once there are crews of bots to do it.
+Mirrors round the star itself, made by yards that copy themselves: docs/STAR_SWARM_MK1.md.

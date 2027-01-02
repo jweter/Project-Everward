@@ -12,7 +12,7 @@ const PHASES: Array[float] = [-4.6, 5.2, 0.8]          # no two go in step
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
 const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room", "ear":"a dish to listen with", "center":"the control center",
-	"foundry":"a foundry", "laboratory":"a laboratory", "hangar":"a hangar", "observatory":"an observatory", "receiver":"a sun station"}
+	"foundry":"a foundry", "laboratory":"a laboratory", "hangar":"a hangar", "observatory":"an observatory", "receiver":"a sun station", "seed":"a seed for the sun"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
 ## How each differs from the rock beside the dock. Its shape is native's (get_place_lobes).
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
