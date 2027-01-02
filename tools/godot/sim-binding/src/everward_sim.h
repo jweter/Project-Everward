@@ -119,6 +119,12 @@ public:
     bool keep_studying(bool on);
     bool send_tug();
     bool spin_collectors(bool on);
+    bool send_seed(const String& stone);
+    bool list_build(const String& what);
+    bool list_sooner(int64_t i);
+    bool list_drop(int64_t i);
+    bool list_work(bool on);
+    bool order_yards(const String& stone, bool copying);
     bool send_light(const String& job);
     bool fly_tug();
     bool steer_tug(int along, int across, int out);
